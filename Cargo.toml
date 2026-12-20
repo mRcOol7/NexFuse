@@ -8,6 +8,7 @@ members = [
     "crates/nexfuse-turbo",
     "crates/nexfuse-transfer",
     "crates/nexfuse-cli",
+    "apps/desktop/src-tauri",
 ]
 
 [workspace.package]
