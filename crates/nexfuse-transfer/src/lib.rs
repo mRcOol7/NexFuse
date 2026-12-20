@@ -1,5 +1,6 @@
-//! Discovery, pairing, TLS (`rustls`) transport, session control, sender, and receiver.
+//! Discovery, pairing, TLS (`rustls`) transport, session control, single-path and multipath transfer.
 
+pub mod multipath;
 pub mod single_path;
 pub mod tls;
 

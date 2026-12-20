@@ -1,0 +1,690 @@
+//! Multipath TLS transfer engine using one control session + N authenticated `PATH_JOIN` data paths.
+//! NOTE: Localhost multi-socket runs are **simulated** multipath tests — physical bandwidth
+//! aggregation requires two reachable devices and independent OS network interfaces.
+
+use crate::single_path::TransferOffer;
+use crate::tls::{build_pinned_client_config, generate_server_tls_config};
+use nexfuse_core::session::{constant_time_eq, new_nonce, new_session_token, ReplayGuard};
+use nexfuse_core::{
+    blake3_hex, chunk_count, read_json_frame, write_json_frame, ChunkHeader, ControlMessage,
+    NexFuseError, DEFAULT_CHUNK_SIZE, PROTOCOL_VERSION,
+};
+use nexfuse_network::InterfaceMetrics;
+use nexfuse_storage::{
+    available_space_bytes, check_capacity, ensure_destination_dir, hash_file_streaming,
+    validate_relative_path, StagingFile,
+};
+use nexfuse_turbo::scheduler::{ChunkScheduler, PathState, SchedulingPolicy};
+use rustls::pki_types::ServerName;
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
+use tokio_rustls::{TlsAcceptor, TlsConnector};
+use uuid::Uuid;
+
+/// Configuration for one multipath receiver session.
+pub struct MultipathReceiveOptions {
+    pub bind_addr: SocketAddr,
+    pub dest_dir: PathBuf,
+    pub device_name: String,
+    pub overwrite: bool,
+    pub safety_margin: u64,
+    pub subject_alt_names: Vec<String>,
+}
+
+/// Summary returned when the multipath receiver finishes.
+#[derive(Debug, Clone)]
+pub struct MultipathReceiveReport {
+    pub transfer_id: String,
+    pub session_id: String,
+    pub output_path: PathBuf,
+    pub bytes_received: u64,
+    pub verified_blake3: String,
+    pub unique_chunks: u64,
+    pub duplicate_chunks_ignored: u64,
+    pub elapsed_secs: f64,
+}
+
+/// One sender worker path specification.
+#[derive(Debug, Clone)]
+pub struct MultipathWorkerSpec {
+    pub path_id: String,
+    /// Optional application-level test throttle (bytes/sec). `None` = unthrottled.
+    pub throttle_bps: Option<f64>,
+    /// Optional artificial latency per chunk (ms) for simulated tests.
+    pub latency_ms: u64,
+    /// Optional fault injection: drop path after completing N chunks (for failover tests).
+    pub fail_after_chunks: Option<u64>,
+}
+
+/// Configuration for one multipath sender session.
+pub struct MultipathSendOptions {
+    pub target_addr: SocketAddr,
+    pub server_name: String,
+    pub expected_fingerprint: String,
+    pub file_path: PathBuf,
+    pub device_name: String,
+    pub chunk_size: usize,
+    pub policy: SchedulingPolicy,
+    pub paths: Vec<MultipathWorkerSpec>,
+}
+
+/// Summary returned when the multipath sender finishes.
+#[derive(Debug, Clone)]
+pub struct MultipathSendReport {
+    pub transfer_id: String,
+    pub session_id: String,
+    pub bytes_sent: u64,
+    pub expected_blake3: String,
+    pub verified_blake3: String,
+    pub elapsed_secs: f64,
+    pub per_path: Vec<InterfaceMetrics>,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Starts a multipath TLS receiver that accepts one control channel, approves the offer,
+/// authenticates any number of `PATH_JOIN` data streams with replay protection, writes unique
+/// chunks by checked offset, verifies final BLAKE3, and atomically publishes.
+pub async fn receive_multipath<R, A>(
+    opts: MultipathReceiveOptions,
+    on_ready: R,
+    approve: A,
+) -> Result<MultipathReceiveReport, NexFuseError>
+where
+    R: FnOnce(SocketAddr, String),
+    A: FnOnce(&TransferOffer) -> bool,
+{
+    let dest_dir = ensure_destination_dir(&opts.dest_dir)?;
+    let (tls_config, fingerprint) = generate_server_tls_config(opts.subject_alt_names)?;
+    let acceptor = TlsAcceptor::from(tls_config);
+    let listener = TcpListener::bind(opts.bind_addr).await?;
+    let local_addr = listener.local_addr()?;
+    on_ready(local_addr, fingerprint);
+
+    // Control connection
+    let (ctrl_tcp, _) = listener.accept().await?;
+    let mut ctrl = acceptor
+        .accept(ctrl_tcp)
+        .await
+        .map_err(|e| NexFuseError::Tls(format!("control tls accept: {e}")))?;
+
+    let peer_name = match read_json_frame::<_, ControlMessage>(&mut ctrl).await? {
+        ControlMessage::Hello {
+            protocol_version,
+            device_name,
+        } => {
+            if protocol_version != PROTOCOL_VERSION {
+                return Err(NexFuseError::Protocol(format!(
+                    "unsupported protocol version {protocol_version}"
+                )));
+            }
+            device_name
+        }
+        other => {
+            return Err(NexFuseError::Protocol(format!(
+                "expected HELLO, got {other:?}"
+            )));
+        }
+    };
+
+    write_json_frame(
+        &mut ctrl,
+        &ControlMessage::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            device_name: opts.device_name,
+        },
+    )
+    .await?;
+
+    let (transfer_id, file_name, size_bytes, chunk_size, total_chunks, expected_blake3) =
+        match read_json_frame::<_, ControlMessage>(&mut ctrl).await? {
+            ControlMessage::Offer {
+                transfer_id,
+                file_name,
+                size_bytes,
+                chunk_size,
+                chunk_count: offered,
+                expected_blake3,
+            } => (
+                transfer_id,
+                file_name,
+                size_bytes,
+                chunk_size,
+                offered,
+                expected_blake3,
+            ),
+            other => {
+                return Err(NexFuseError::Protocol(format!(
+                    "expected OFFER, got {other:?}"
+                )));
+            }
+        };
+
+    if chunk_size == 0 || chunk_size > DEFAULT_CHUNK_SIZE {
+        return Err(NexFuseError::Protocol(format!(
+            "invalid chunk_size {chunk_size}"
+        )));
+    }
+    if chunk_count(size_bytes, chunk_size)? != total_chunks {
+        return Err(NexFuseError::Protocol("chunk_count mismatch".into()));
+    }
+    validate_relative_path(&file_name)?;
+    let available = available_space_bytes(&dest_dir)?;
+    check_capacity(size_bytes, opts.safety_margin, available)?;
+
+    let offer = TransferOffer {
+        transfer_id: transfer_id.clone(),
+        peer_name,
+        file_name: file_name.clone(),
+        size_bytes,
+        available_bytes: available,
+        expected_blake3: expected_blake3.clone(),
+    };
+    if !approve(&offer) {
+        let _ = write_json_frame(
+            &mut ctrl,
+            &ControlMessage::Reject {
+                transfer_id,
+                reason: "rejected by receiver".into(),
+            },
+        )
+        .await;
+        return Err(NexFuseError::Rejected("rejected by receiver".into()));
+    }
+
+    let session_id = Uuid::new_v4().to_string();
+    let session_token = new_session_token();
+    let staging = Arc::new(Mutex::new(StagingFile::create(
+        &dest_dir,
+        &file_name,
+        &transfer_id,
+        size_bytes,
+        opts.overwrite,
+    )?));
+    let completed = Arc::new(Mutex::new(HashSet::<u64>::new()));
+    let duplicates = Arc::new(Mutex::new(0u64));
+    let replay_guard = Arc::new(Mutex::new(ReplayGuard::new(4096)));
+
+    write_json_frame(
+        &mut ctrl,
+        &ControlMessage::Accept {
+            transfer_id: transfer_id.clone(),
+            session_id: Some(session_id.clone()),
+            session_token: Some(session_token.clone()),
+        },
+    )
+    .await?;
+
+    let start = Instant::now();
+
+    // Accept concurrent PATH_JOIN data streams until all chunks are uniquely received.
+    let (done_tx, mut done_rx) = tokio::sync::watch::channel(total_chunks == 0);
+    let mut worker_handles = Vec::new();
+
+    while !*done_rx.borrow() {
+        tokio::select! {
+            _ = done_rx.changed() => {
+                if *done_rx.borrow() {
+                    break;
+                }
+            }
+            accepted = listener.accept() => {
+                let (tcp, _) = accepted?;
+                let acceptor_c = acceptor.clone();
+                let tid = transfer_id.clone();
+                let sid = session_id.clone();
+                let tok = session_token.clone();
+                let rg = Arc::clone(&replay_guard);
+                let stg = Arc::clone(&staging);
+                let comp = Arc::clone(&completed);
+                let dups = Arc::clone(&duplicates);
+                let dtx = done_tx.clone();
+
+                worker_handles.push(tokio::spawn(async move {
+                    let Ok(mut stream) = acceptor_c.accept(tcp).await else {
+                        return;
+                    };
+                    let Ok(ControlMessage::PathJoin {
+                        transfer_id: jtid,
+                        session_id: jsid,
+                        path_id,
+                        session_token: jtok,
+                        nonce,
+                        timestamp_ms: _,
+                    }) = read_json_frame::<_, ControlMessage>(&mut stream).await
+                    else {
+                        let _ = write_json_frame(
+                            &mut stream,
+                            &ControlMessage::Error {
+                                code: "INVALID_PATH_JOIN".into(),
+                                message: "expected PATH_JOIN".into(),
+                            },
+                        ).await;
+                        return;
+                    };
+
+                    if jtid != tid || jsid != sid || !constant_time_eq(jtok.as_bytes(), tok.as_bytes()) {
+                        let _ = write_json_frame(
+                            &mut stream,
+                            &ControlMessage::Reject {
+                                transfer_id: tid,
+                                reason: "unauthorized PATH_JOIN".into(),
+                            },
+                        ).await;
+                        return;
+                    }
+                    if rg.lock().await.check_and_record(&nonce).is_err() {
+                        let _ = write_json_frame(
+                            &mut stream,
+                            &ControlMessage::Reject {
+                                transfer_id: tid,
+                                reason: "replayed PATH_JOIN nonce".into(),
+                            },
+                        ).await;
+                        return;
+                    }
+
+                    if write_json_frame(
+                        &mut stream,
+                        &ControlMessage::PathJoined {
+                            transfer_id: tid.clone(),
+                            session_id: sid.clone(),
+                            path_id,
+                        },
+                    ).await.is_err() {
+                        return;
+                    }
+
+                    let mut buf = vec![0u8; chunk_size];
+                    loop {
+                        let header = match read_json_frame::<_, ChunkHeader>(&mut stream).await {
+                            Ok(h) => h,
+                            Err(_) => break,
+                        };
+                        if header.transfer_id != tid
+                            || header.length == 0
+                            || header.length > chunk_size
+                        {
+                            break;
+                        }
+                        let payload = &mut buf[..header.length];
+                        if stream.read_exact(payload).await.is_err() {
+                            break;
+                        }
+                        let actual_hash = blake3_hex(payload);
+                        if actual_hash != header.blake3_hex {
+                            let _ = write_json_frame(
+                                &mut stream,
+                                &ControlMessage::Error {
+                                    code: "CHUNK_INTEGRITY_MISMATCH".into(),
+                                    message: format!("chunk {} hash mismatch", header.chunk_index),
+                                },
+                            ).await;
+                            continue;
+                        }
+
+                        let (already_done, is_final) = {
+                            let mut set = comp.lock().await;
+                            if set.contains(&header.chunk_index) {
+                                *dups.lock().await += 1;
+                                (true, set.len() as u64 == total_chunks)
+                            } else {
+                                if stg.lock().await.write_chunk_at(header.offset, payload).is_err() {
+                                    break;
+                                }
+                                set.insert(header.chunk_index);
+                                (false, set.len() as u64 == total_chunks)
+                            }
+                        };
+
+                        if write_json_frame(
+                            &mut stream,
+                            &ControlMessage::Ack {
+                                transfer_id: tid.clone(),
+                                chunk_index: header.chunk_index,
+                                lease_generation: header.lease_generation,
+                                duplicate: already_done,
+                            },
+                        ).await.is_err() {
+                            break;
+                        }
+
+                        if is_final {
+                            let _ = dtx.send(true);
+                            break;
+                        }
+                    }
+                }));
+            }
+        }
+    }
+
+    for h in worker_handles {
+        h.abort();
+        let _ = h.await;
+    }
+
+    let stg = Arc::try_unwrap(staging)
+        .map_err(|_| NexFuseError::Protocol("staging handle still borrowed".into()))?
+        .into_inner();
+    let (verified_size, output_path) = stg.verify_and_publish(&expected_blake3)?;
+    let unique_chunks = completed.lock().await.len() as u64;
+    let duplicate_chunks_ignored = *duplicates.lock().await;
+
+    write_json_frame(
+        &mut ctrl,
+        &ControlMessage::Complete {
+            transfer_id: transfer_id.clone(),
+            verified_blake3: expected_blake3.clone(),
+            bytes_received: verified_size,
+        },
+    )
+    .await?;
+
+    Ok(MultipathReceiveReport {
+        transfer_id,
+        session_id,
+        output_path,
+        bytes_received: verified_size,
+        verified_blake3: expected_blake3,
+        unique_chunks,
+        duplicate_chunks_ignored,
+        elapsed_secs: start.elapsed().as_secs_f64(),
+    })
+}
+
+/// Sends a file concurrently across `opts.paths` using one approved TLS control session
+/// and `PATH_JOIN`-authenticated worker connections driven by `ChunkScheduler`.
+pub async fn send_multipath(
+    opts: MultipathSendOptions,
+) -> Result<MultipathSendReport, NexFuseError> {
+    if opts.paths.is_empty() {
+        return Err(NexFuseError::Protocol(
+            "at least one path must be configured".into(),
+        ));
+    }
+    if opts.chunk_size == 0 || opts.chunk_size > DEFAULT_CHUNK_SIZE {
+        return Err(NexFuseError::Protocol(format!(
+            "chunk_size must be in 1..={DEFAULT_CHUNK_SIZE}"
+        )));
+    }
+    let file_name = opts
+        .file_path
+        .file_name()
+        .ok_or_else(|| NexFuseError::InvalidPath("source path missing filename".into()))?
+        .to_string_lossy()
+        .to_string();
+    validate_relative_path(&file_name)?;
+
+    let (size_bytes, expected_blake3) = hash_file_streaming(&opts.file_path)?;
+    let total_chunks = chunk_count(size_bytes, opts.chunk_size)?;
+    let transfer_id = Uuid::new_v4().to_string();
+
+    let tls_config = build_pinned_client_config(&opts.expected_fingerprint)?;
+    let connector = TlsConnector::from(tls_config);
+    let server_name = ServerName::try_from(opts.server_name.clone())
+        .map_err(|_| NexFuseError::Tls(format!("invalid server name: {}", opts.server_name)))?;
+
+    let ctrl_tcp = TcpStream::connect(opts.target_addr).await?;
+    let mut ctrl = connector
+        .connect(server_name.clone(), ctrl_tcp)
+        .await
+        .map_err(|e| NexFuseError::Tls(format!("control tls connect: {e}")))?;
+
+    write_json_frame(
+        &mut ctrl,
+        &ControlMessage::Hello {
+            protocol_version: PROTOCOL_VERSION,
+            device_name: opts.device_name,
+        },
+    )
+    .await?;
+    let _ = read_json_frame::<_, ControlMessage>(&mut ctrl).await?;
+
+    write_json_frame(
+        &mut ctrl,
+        &ControlMessage::Offer {
+            transfer_id: transfer_id.clone(),
+            file_name,
+            size_bytes,
+            chunk_size: opts.chunk_size,
+            chunk_count: total_chunks,
+            expected_blake3: expected_blake3.clone(),
+        },
+    )
+    .await?;
+
+    let (session_id, session_token) = match read_json_frame::<_, ControlMessage>(&mut ctrl).await? {
+        ControlMessage::Accept {
+            session_id: Some(sid),
+            session_token: Some(tok),
+            ..
+        } => (sid, tok),
+        ControlMessage::Reject { reason, .. } => return Err(NexFuseError::Rejected(reason)),
+        other => {
+            return Err(NexFuseError::Protocol(format!(
+                "expected multipath ACCEPT, got {other:?}"
+            )));
+        }
+    };
+
+    let start = Instant::now();
+    let sched = Arc::new(Mutex::new(ChunkScheduler::new(
+        size_bytes,
+        opts.chunk_size,
+        opts.policy,
+    )));
+    {
+        let mut s = sched.lock().await;
+        for p in &opts.paths {
+            let init_bps = p.throttle_bps.unwrap_or(100.0 * 1024.0 * 1024.0);
+            let mut ps = PathState::new(&p.path_id, init_bps);
+            ps.max_in_flight = 1;
+            s.register_path(ps);
+        }
+    }
+
+    let mut handles = Vec::new();
+    for spec in opts.paths {
+        let connector_c = connector.clone();
+        let sname_c = server_name.clone();
+        let target = opts.target_addr;
+        let tid = transfer_id.clone();
+        let sid = session_id.clone();
+        let tok = session_token.clone();
+        let fpath = opts.file_path.clone();
+        let sched_c = Arc::clone(&sched);
+
+        handles.push(tokio::spawn(async move {
+            let w_start = Instant::now();
+            let mut metrics = InterfaceMetrics {
+                path_id: spec.path_id.clone(),
+                ..Default::default()
+            };
+            let Ok(tcp) = TcpStream::connect(target).await else {
+                sched_c.lock().await.disconnect_path(&spec.path_id);
+                metrics.failures += 1;
+                return metrics;
+            };
+            let Ok(mut stream) = connector_c.connect(sname_c, tcp).await else {
+                sched_c.lock().await.disconnect_path(&spec.path_id);
+                metrics.failures += 1;
+                return metrics;
+            };
+
+            let join = ControlMessage::PathJoin {
+                transfer_id: tid.clone(),
+                session_id: sid.clone(),
+                path_id: spec.path_id.clone(),
+                session_token: tok,
+                nonce: new_nonce(),
+                timestamp_ms: now_ms(),
+            };
+            if write_json_frame(&mut stream, &join).await.is_err() {
+                sched_c.lock().await.disconnect_path(&spec.path_id);
+                metrics.failures += 1;
+                return metrics;
+            }
+            if !matches!(
+                read_json_frame::<_, ControlMessage>(&mut stream).await,
+                Ok(ControlMessage::PathJoined { .. })
+            ) {
+                sched_c.lock().await.disconnect_path(&spec.path_id);
+                metrics.failures += 1;
+                return metrics;
+            }
+
+            let Ok(mut file) = File::open(&fpath) else {
+                sched_c.lock().await.disconnect_path(&spec.path_id);
+                metrics.failures += 1;
+                return metrics;
+            };
+            let mut buf = vec![0u8; opts.chunk_size];
+
+            loop {
+                let lease = {
+                    let mut s = sched_c.lock().await;
+                    if s.completed_count() == s.total_chunks() {
+                        break;
+                    }
+                    s.lease_next(&spec.path_id, start.elapsed().as_millis() as u64)
+                };
+                let Some(lease) = lease else {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    let s = sched_c.lock().await;
+                    if s.completed_count() == s.total_chunks() {
+                        break;
+                    }
+                    continue;
+                };
+
+                if file.seek(SeekFrom::Start(lease.offset)).is_err()
+                    || file.read_exact(&mut buf[..lease.length]).is_err()
+                {
+                    sched_c
+                        .lock()
+                        .await
+                        .report_failure(lease.chunk_index, lease.generation);
+                    metrics.failures += 1;
+                    break;
+                }
+
+                // Simulated test latency & bandwidth throttling (does NOT apply when None/0).
+                if let Some(bps) = spec.throttle_bps {
+                    if bps > 0.0 {
+                        let secs = lease.length as f64 / bps;
+                        tokio::time::sleep(Duration::from_secs_f64(secs)).await;
+                    }
+                }
+                if spec.latency_ms > 0 {
+                    tokio::time::sleep(Duration::from_millis(spec.latency_ms)).await;
+                }
+
+                let hash = blake3_hex(&buf[..lease.length]);
+                let header = ChunkHeader {
+                    transfer_id: tid.clone(),
+                    chunk_index: lease.chunk_index,
+                    offset: lease.offset,
+                    length: lease.length,
+                    blake3_hex: hash,
+                    path_id: Some(spec.path_id.clone()),
+                    lease_generation: lease.generation,
+                };
+                if write_json_frame(&mut stream, &header).await.is_err()
+                    || stream.write_all(&buf[..lease.length]).await.is_err()
+                    || stream.flush().await.is_err()
+                {
+                    sched_c.lock().await.disconnect_path(&spec.path_id);
+                    metrics.failures += 1;
+                    break;
+                }
+
+                match read_json_frame::<_, ControlMessage>(&mut stream).await {
+                    Ok(ControlMessage::Ack { chunk_index, .. })
+                        if chunk_index == lease.chunk_index =>
+                    {
+                        sched_c.lock().await.ack_verified(
+                            lease.chunk_index,
+                            lease.generation,
+                            start.elapsed().as_millis() as u64,
+                        );
+                        metrics.chunks_completed += 1;
+                        metrics.bytes_transferred += lease.length as u64;
+                        if spec.fail_after_chunks == Some(metrics.chunks_completed) {
+                            sched_c.lock().await.disconnect_path(&spec.path_id);
+                            break;
+                        }
+                    }
+                    _ => {
+                        sched_c
+                            .lock()
+                            .await
+                            .report_failure(lease.chunk_index, lease.generation);
+                        metrics.failures += 1;
+                        break;
+                    }
+                }
+            }
+
+            let _ = write_json_frame(
+                &mut stream,
+                &ControlMessage::Goodbye {
+                    session_id: sid,
+                    path_id: spec.path_id,
+                    reason: "done".into(),
+                },
+            )
+            .await;
+            metrics.elapsed_ms = w_start.elapsed().as_millis() as u64;
+            metrics
+        }));
+    }
+
+    let mut per_path = Vec::new();
+    for h in handles {
+        if let Ok(m) = h.await {
+            per_path.push(m);
+        }
+    }
+
+    let done = read_json_frame::<_, ControlMessage>(&mut ctrl).await?;
+    match done {
+        ControlMessage::Complete {
+            verified_blake3,
+            bytes_received,
+            ..
+        } => {
+            if verified_blake3 != expected_blake3 || bytes_received != size_bytes {
+                return Err(NexFuseError::IntegrityMismatch {
+                    expected: expected_blake3,
+                    actual: verified_blake3,
+                });
+            }
+            Ok(MultipathSendReport {
+                transfer_id,
+                session_id,
+                bytes_sent: size_bytes,
+                expected_blake3,
+                verified_blake3,
+                elapsed_secs: start.elapsed().as_secs_f64(),
+                per_path,
+            })
+        }
+        other => Err(NexFuseError::Protocol(format!(
+            "expected COMPLETE, got {other:?}"
+        ))),
+    }
+}
