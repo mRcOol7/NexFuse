@@ -10,12 +10,14 @@ default = []
 test-hooks = []
 
 [dependencies]
+blake3.workspace = true
 nexfuse-core = { path = "../nexfuse-core" }
 nexfuse-network = { path = "../nexfuse-network" }
 nexfuse-storage = { path = "../nexfuse-storage" }
 nexfuse-turbo = { path = "../nexfuse-turbo" }
 rcgen.workspace = true
 rustls.workspace = true
+serde.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -27,6 +29,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",
 ] }
+
+[dev-dependencies]
+walkdir.workspace = true
 
 [lints]
 workspace = true

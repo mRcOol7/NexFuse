@@ -7,6 +7,9 @@ use nexfuse_core::{
 use nexfuse_network::{current_platform, enumerate_adapters};
 use nexfuse_storage::journal::{TransferJournal, TransferLifecycleState};
 use nexfuse_storage::manifest::scan_tree_into_journal;
+use nexfuse_transfer::folder::{
+    receive_folder, send_folder, FolderReceiveOptions, FolderSendOptions,
+};
 use nexfuse_transfer::multipath::{
     receive_multipath, send_multipath, MultipathReceiveOptions, MultipathSendOptions,
     MultipathWorkerSpec,
@@ -124,6 +127,36 @@ enum Commands {
         journal: PathBuf,
         #[arg(long, default_value = "scan-preview")]
         transfer_id: String,
+    },
+    /// Receive a complete recursive folder hierarchy over pinned TLS (no ZIP staging).
+    FolderReceive {
+        #[arg(long)]
+        dest: PathBuf,
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: String,
+        #[arg(long, default_value_t = DEFAULT_PORT)]
+        port: u16,
+        #[arg(long, default_value = "nexfuse_rx_journal.db")]
+        journal: PathBuf,
+        #[arg(long, default_value_t = false)]
+        auto_accept: bool,
+        #[arg(long, default_value_t = DEFAULT_STORAGE_SAFETY_MARGIN)]
+        safety_margin: u64,
+    },
+    /// Send a complete recursive folder hierarchy over pinned TLS using small-file batching + 4 MiB chunks.
+    FolderSend {
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long)]
+        to: String,
+        #[arg(long, default_value_t = DEFAULT_PORT)]
+        port: u16,
+        #[arg(long)]
+        fingerprint: String,
+        #[arg(long, default_value = "nexfuse_tx_journal.db")]
+        journal: PathBuf,
+        #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
+        chunk_size: usize,
     },
 }
 
@@ -726,6 +759,116 @@ async fn main() {
                         r.skipped_symlinks,
                         r.inaccessible_entries.len(),
                         r.elapsed_ms
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Commands::FolderReceive {
+            dest,
+            bind,
+            port,
+            journal,
+            auto_accept,
+            safety_margin,
+        } => {
+            let addr: SocketAddr = match format!("{bind}:{port}").parse() {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("Error: invalid bind address '{bind}:{port}': {e}");
+                    std::process::exit(1);
+                }
+            };
+            let opts = FolderReceiveOptions {
+                bind_addr: addr,
+                dest_dir: dest,
+                journal_path: journal,
+                safety_margin,
+                subject_alt_names: vec!["localhost".into(), "127.0.0.1".into(), bind],
+            };
+            match receive_folder(
+                opts,
+                |bound, fp| {
+                    println!("READY {bound}");
+                    println!("FINGERPRINT {fp}");
+                    let _ = io::stdout().flush();
+                },
+                |offer| {
+                    println!(
+                        "Incoming folder '{}' (files={}, dirs={}, size={}, available={})",
+                        offer.root_name,
+                        offer.total_files,
+                        offer.total_dirs,
+                        format_bytes(offer.total_bytes),
+                        format_bytes(offer.available_bytes),
+                    );
+                    if auto_accept {
+                        return true;
+                    }
+                    print!("Accept folder transfer? [y/N]: ");
+                    let _ = io::stdout().flush();
+                    let mut line = String::new();
+                    io::stdin().read_line(&mut line).is_ok()
+                        && matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+                },
+            )
+            .await
+            {
+                Ok(r) => {
+                    println!(
+                        "FOLDER COMPLETE {} files={} dirs={} bytes={} batches={} elapsed={:.3}s",
+                        r.output_root.display(),
+                        r.files,
+                        r.dirs,
+                        r.bytes,
+                        r.small_batches,
+                        r.elapsed_secs
+                    );
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Commands::FolderSend {
+            dir,
+            to,
+            port,
+            fingerprint,
+            journal,
+            chunk_size,
+        } => {
+            let target_addr = match parse_target(&to, port) {
+                Ok(a) => a,
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let opts = FolderSendOptions {
+                target_addr,
+                server_name: target_addr.ip().to_string(),
+                expected_fingerprint: fingerprint,
+                source_dir: dir,
+                journal_path: journal,
+                chunk_size,
+            };
+            match send_folder(opts).await {
+                Ok(r) => {
+                    println!(
+                        "FOLDER SENT files={} dirs={} bytes={} batches={} scan={}ms elapsed={:.3}s",
+                        r.files,
+                        r.dirs,
+                        r.bytes,
+                        r.small_batches,
+                        r.manifest_scan_ms,
+                        r.elapsed_secs
                     );
                     0
                 }
