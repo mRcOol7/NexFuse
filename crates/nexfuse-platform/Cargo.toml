@@ -1,0 +1,12 @@
+[package]
+name = "nexfuse-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+nexfuse-core = { path = "../nexfuse-core" }
+
+[lints]
+workspace = true

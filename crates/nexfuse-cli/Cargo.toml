@@ -1,0 +1,24 @@
+[package]
+name = "nexfuse-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nexfuse"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+nexfuse-core = { path = "../nexfuse-core" }
+nexfuse-network = { path = "../nexfuse-network" }
+nexfuse-platform = { path = "../nexfuse-platform" }
+nexfuse-storage = { path = "../nexfuse-storage" }
+nexfuse-transfer = { path = "../nexfuse-transfer" }
+nexfuse-turbo = { path = "../nexfuse-turbo" }
+tokio.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nexfuse-core",
+    "crates/nexfuse-platform",
+    "crates/nexfuse-network",
+    "crates/nexfuse-storage",
+    "crates/nexfuse-turbo",
+    "crates/nexfuse-transfer",
+    "crates/nexfuse-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+blake3 = "1"
+thiserror = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+rustls = { version = "0.23", features = ["ring"] }
+tokio-rustls = "0.26"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
