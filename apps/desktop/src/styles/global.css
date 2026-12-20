@@ -80,6 +80,22 @@
   animation: nf-shimmer 1.6s ease-in-out infinite;
 }
 
+@keyframes nf-flow {
+  0% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.72;
+  }
+}
+
+.nf-path-active {
+  animation: nf-flow 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -88,7 +104,8 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
-  .nf-skeleton {
+  .nf-skeleton,
+  .nf-path-active {
     animation: none;
   }
 }
