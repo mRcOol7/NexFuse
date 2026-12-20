@@ -124,6 +124,7 @@ pub struct StagingFile {
     final_path: PathBuf,
     expected_size: u64,
     published: bool,
+    keep_on_drop: bool,
 }
 
 impl StagingFile {
@@ -161,7 +162,19 @@ impl StagingFile {
             final_path,
             expected_size,
             published: false,
+            keep_on_drop: false,
         })
+    }
+
+    /// Marks the staging file to remain on disk if dropped (used for future persistent resume).
+    /// Do NOT call this after integrity mismatch or explicit rejection.
+    pub fn preserve_for_resume(&mut self) {
+        self.keep_on_drop = true;
+    }
+
+    /// Discards any `preserve_for_resume` flag so cleanup runs on drop (e.g., on corruption).
+    pub fn discard_on_drop(&mut self) {
+        self.keep_on_drop = false;
     }
 
     /// Writes a verified chunk payload at a validated byte offset.
@@ -226,7 +239,7 @@ impl StagingFile {
 
 impl Drop for StagingFile {
     fn drop(&mut self) {
-        if !self.published {
+        if !self.published && !self.keep_on_drop {
             let _ = self.file.take();
             let _ = fs::remove_file(&self.part_path);
         }

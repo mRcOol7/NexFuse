@@ -48,7 +48,8 @@ pub struct ReceiveOptions {
     pub device_name: String,
     pub overwrite: bool,
     pub safety_margin: u64,
-    /// Optional test hook simulating limited free space without filling a real drive.
+    /// Optional test hook simulating limited free space (compiled only with `--features test-hooks`).
+    #[cfg(feature = "test-hooks")]
     pub simulated_available_bytes: Option<u64>,
     pub subject_alt_names: Vec<String>,
 }
@@ -71,7 +72,8 @@ pub struct SendOptions {
     pub file_path: PathBuf,
     pub device_name: String,
     pub chunk_size: usize,
-    /// Optional test hook to flip one byte in the given chunk index (never used in production).
+    /// Optional test hook to flip one byte in the given chunk index (compiled only with `--features test-hooks`).
+    #[cfg(feature = "test-hooks")]
     pub corrupt_chunk_index: Option<u64>,
 }
 
@@ -210,10 +212,13 @@ where
         return Err(err);
     }
 
+    #[cfg(feature = "test-hooks")]
     let available = match opts.simulated_available_bytes {
         Some(sim) => sim,
         None => available_space_bytes(&dest_dir)?,
     };
+    #[cfg(not(feature = "test-hooks"))]
+    let available = available_space_bytes(&dest_dir)?;
     if let Err(err) = check_capacity(size_bytes, opts.safety_margin, available) {
         let _ = write_json_frame(
             &mut stream,
@@ -457,7 +462,8 @@ where
         file.read_exact(slice)?;
 
         let chunk_hash = blake3_hex(slice);
-        // Optional test-only bit-flip AFTER hashing so the receiver catches corruption.
+        // Optional test-only bit-flip AFTER hashing (compiled only with `--features test-hooks`).
+        #[cfg(feature = "test-hooks")]
         if opts.corrupt_chunk_index == Some(idx) && !slice.is_empty() {
             slice[0] ^= 0xFF;
         }
@@ -545,6 +551,7 @@ pub fn default_receive_options(bind_addr: SocketAddr, dest_dir: &Path) -> Receiv
         device_name: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "nexfuse-receiver".into()),
         overwrite: false,
         safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+        #[cfg(feature = "test-hooks")]
         simulated_available_bytes: None,
         subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
     }

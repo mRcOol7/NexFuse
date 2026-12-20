@@ -9,6 +9,10 @@ license.workspace = true
 name = "nexfuse"
 path = "src/main.rs"
 
+[features]
+default = []
+test-hooks = ["nexfuse-transfer/test-hooks"]
+
 [dependencies]
 clap.workspace = true
 nexfuse-core = { path = "../nexfuse-core" }

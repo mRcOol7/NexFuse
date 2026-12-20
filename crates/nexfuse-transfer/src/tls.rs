@@ -92,7 +92,8 @@ impl ServerCertVerifier for PinnedFingerprintVerifier {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, RustlsError> {
         let actual = cert_fingerprint_sha256(end_entity.as_ref());
-        if actual == self.expected_sha256 {
+        let eq = constant_time_eq_bytes(actual.as_bytes(), self.expected_sha256.as_bytes());
+        if eq {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(RustlsError::General(format!(
@@ -135,4 +136,16 @@ impl ServerCertVerifier for PinnedFingerprintVerifier {
             .signature_verification_algorithms
             .supported_schemes()
     }
+}
+
+/// Constant-time equality comparison for fixed-length digest strings.
+fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }

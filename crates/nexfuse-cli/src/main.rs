@@ -46,7 +46,8 @@ enum Commands {
         /// Safety headroom reserved on the destination volume in bytes.
         #[arg(long, default_value_t = DEFAULT_STORAGE_SAFETY_MARGIN)]
         safety_margin: u64,
-        /// Simulate limited available disk space in bytes (testing hook only).
+        /// Simulate limited available disk space in bytes (requires `--features test-hooks`).
+        #[cfg(feature = "test-hooks")]
         #[arg(long)]
         simulate_available_bytes: Option<u64>,
     },
@@ -67,7 +68,8 @@ enum Commands {
         /// Logical chunk size in bytes (default: 4 MiB, max: 4 MiB).
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
-        /// Flip one byte in this chunk index after hashing (testing hook only).
+        /// Flip one byte in this chunk index after hashing (requires `--features test-hooks`).
+        #[cfg(feature = "test-hooks")]
         #[arg(long)]
         corrupt_chunk: Option<u64>,
     },
@@ -116,6 +118,7 @@ async fn main() {
             auto_accept,
             auto_reject,
             safety_margin,
+            #[cfg(feature = "test-hooks")]
             simulate_available_bytes,
         } => {
             let addr: SocketAddr = match format!("{bind}:{port}").parse() {
@@ -133,6 +136,7 @@ async fn main() {
                 device_name,
                 overwrite,
                 safety_margin,
+                #[cfg(feature = "test-hooks")]
                 simulated_available_bytes: simulate_available_bytes,
                 subject_alt_names: vec!["localhost".into(), "127.0.0.1".into(), bind],
             };
@@ -194,6 +198,7 @@ async fn main() {
             port,
             fingerprint,
             chunk_size,
+            #[cfg(feature = "test-hooks")]
             corrupt_chunk,
         } => {
             let target_str = if to.contains(':') {
@@ -218,6 +223,7 @@ async fn main() {
                 file_path: file,
                 device_name,
                 chunk_size,
+                #[cfg(feature = "test-hooks")]
                 corrupt_chunk_index: corrupt_chunk,
             };
             match send_file(opts, |p| print_progress("SEND", &p)).await {

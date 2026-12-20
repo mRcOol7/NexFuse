@@ -59,6 +59,7 @@ async fn run_roundtrip(name: &str, size: usize) {
             device_name: "test-recv".into(),
             overwrite: true,
             safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+            #[cfg(feature = "test-hooks")]
             simulated_available_bytes: None,
             subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
         };
@@ -81,6 +82,7 @@ async fn run_roundtrip(name: &str, size: usize) {
         file_path: src_file,
         device_name: "test-send".into(),
         chunk_size: DEFAULT_CHUNK_SIZE,
+        #[cfg(feature = "test-hooks")]
         corrupt_chunk_index: None,
     };
     let send_report = send_file(send_opts, |_p| {}).await.unwrap();
@@ -125,6 +127,7 @@ async fn transfers_100mb_multi_chunk() {
     run_roundtrip("hundred_mb.bin", 100 * 1024 * 1024).await;
 }
 
+#[cfg(feature = "test-hooks")]
 #[tokio::test]
 async fn rejects_corrupted_chunk_and_cleans_staging() {
     let src_dir = TempDirGuard::new("nexfuse_corrupt_src");
@@ -141,6 +144,7 @@ async fn rejects_corrupted_chunk_and_cleans_staging() {
             device_name: "test-recv".into(),
             overwrite: true,
             safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+            #[cfg(feature = "test-hooks")]
             simulated_available_bytes: None,
             subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
         };
@@ -196,6 +200,7 @@ async fn rejects_wrong_tls_fingerprint() {
             device_name: "test-recv".into(),
             overwrite: true,
             safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+            #[cfg(feature = "test-hooks")]
             simulated_available_bytes: None,
             subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
         };
@@ -220,6 +225,7 @@ async fn rejects_wrong_tls_fingerprint() {
             file_path: src_file,
             device_name: "test-send".into(),
             chunk_size: DEFAULT_CHUNK_SIZE,
+            #[cfg(feature = "test-hooks")]
             corrupt_chunk_index: None,
         },
         |_| {},
@@ -247,6 +253,7 @@ async fn rejects_receiver_decline() {
             device_name: "test-recv".into(),
             overwrite: true,
             safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+            #[cfg(feature = "test-hooks")]
             simulated_available_bytes: None,
             subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
         };
@@ -270,6 +277,7 @@ async fn rejects_receiver_decline() {
             file_path: src_file,
             device_name: "test-send".into(),
             chunk_size: DEFAULT_CHUNK_SIZE,
+            #[cfg(feature = "test-hooks")]
             corrupt_chunk_index: None,
         },
         |_| {},
@@ -282,6 +290,7 @@ async fn rejects_receiver_decline() {
     assert!(!dst_dir.path().join("declined.bin").exists());
 }
 
+#[cfg(feature = "test-hooks")]
 #[tokio::test]
 async fn rejects_insufficient_storage_simulation() {
     let src_dir = TempDirGuard::new("nexfuse_space_src");
@@ -321,6 +330,7 @@ async fn rejects_insufficient_storage_simulation() {
             file_path: src_file,
             device_name: "test-send".into(),
             chunk_size: DEFAULT_CHUNK_SIZE,
+            #[cfg(feature = "test-hooks")]
             corrupt_chunk_index: None,
         },
         |_| {},
@@ -348,6 +358,7 @@ async fn rejects_invalid_destination_file_instead_of_dir() {
         device_name: "test-recv".into(),
         overwrite: true,
         safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+        #[cfg(feature = "test-hooks")]
         simulated_available_bytes: None,
         subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
     };
@@ -371,6 +382,7 @@ async fn handles_interrupted_transfer_cleanly() {
             device_name: "test-recv".into(),
             overwrite: true,
             safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
+            #[cfg(feature = "test-hooks")]
             simulated_available_bytes: None,
             subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
         };
