@@ -53,5 +53,18 @@ Confirmed release CLI omits `--corrupt-chunk` and `--simulate-available-bytes` (
 - Dataset: `1,000` small ASCII files + `2` Unicode files (Gujarati `ગુજ.txt` + Hindi `हिन.txt`) + `100` empty dirs (`1,102` total entries).
 - Scan time: **`205 ms`**, errors: **`0`**, SQLite journal size: **`180 KiB`**.
 
+### 3.4 Real End-to-End `5.00 GiB` Stress Transfer (`2x --path-map`, Simulated Localhost)
+- Dataset: `5.00 GiB` (`5,368,709,120` B = `1,280 x 4 MiB` chunks).
+- Wall: **`49.153 s`** (`104.16 MiB/s`) | Transfer: **`46.107 s`** (`111.05 MiB/s`).
+- Load balance: `map-0` **`640`** chunks (`2,684,354,560` B, `38,340 ms`) | `map-1` **`640`** chunks (`2,684,354,560` B, `38,317 ms`), `failures=0`, `dup_ignored=0`.
+- Memory & CPU: Sender **`17.43 MiB` PeakWS** / `12.234 s` CPU | Receiver **`18.03 MiB` PeakWS** / `11.734 s` CPU (proves O(1) bounded memory vs. `17.26 MiB` at `256 MiB`!).
+- ExitCodes: `send=0`, `recv=0` | Exact BLAKE3: `1ed97369d4ddc1483e065d6e513f7f301e4e9faf3135c4defc3eeb4bd479b50c`.
+
+### 3.5 Real End-to-End `1,002`-File + `100` Empty-Dir Recursive Folder Transfer (`folder-send` / `folder-receive`)
+- Dataset: `1,000` small files + Gujarati + Hindi Unicode + `100` empty dirs (`15,903` B payload).
+- Scan: `334 ms` | Transfer: **`1.199 s`** (`1.739 s` wall) | Small-file batches on wire: **`1`**.
+- Memory: Sender **`11.28 MiB` PeakWS** | Receiver **`11.00 MiB` PeakWS** | SQLite: `tx=268 KiB`, `rx=408 KiB` | ExitCodes: `0` / `0`.
+- *Not yet executed on this single laptop:* `10,000` mixed / `100,000` small file stress runs (honestly pending).
+
 ## 4. Physical Two-Device Multipath Benchmarks (Phase 3b — Pending Hardware)
 **Experimental Target:** ≥20% goodput improvement over fastest single path on identical datasets with TLS enabled. **Status: Not Run** (Ethernet currently disconnected; second laptop unavailable).

@@ -9,3 +9,4 @@ Cargo.lock
 *.key
 .vscode/
 .idea/
+physical-test-kit.zip
