@@ -451,3 +451,156 @@ impl ChunkScheduler {
         self.pending.push_front(chunk_index);
     }
 }
+
+/// Queue class for byte-based Deficit Round Robin (DRR) scheduling across mixed workloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkClass {
+    SmallBatch,
+    LargeChunk,
+}
+
+/// Generic work item queued inside `DrrWorkQueue`.
+#[derive(Debug, Clone)]
+pub struct WorkItem<T> {
+    pub class: WorkClass,
+    pub byte_cost: usize,
+    pub payload: T,
+}
+
+/// Byte-based Deficit Round Robin (DRR) work queue shared by all concurrent path workers.
+/// Prevents large 4 MiB chunks from starving small-file batches (and vice versa).
+#[derive(Debug)]
+pub struct DrrWorkQueue<T> {
+    small: VecDeque<WorkItem<T>>,
+    large: VecDeque<WorkItem<T>>,
+    small_deficit: usize,
+    large_deficit: usize,
+    small_quantum: usize,
+    large_quantum: usize,
+    prefer_small: bool,
+    pub small_dispatched: u64,
+    pub large_dispatched: u64,
+}
+
+impl<T> DrrWorkQueue<T> {
+    pub fn new(small_quantum: usize, large_quantum: usize) -> Self {
+        Self {
+            small: VecDeque::new(),
+            large: VecDeque::new(),
+            small_deficit: 0,
+            large_deficit: 0,
+            small_quantum: small_quantum.max(1),
+            large_quantum: large_quantum.max(1),
+            prefer_small: true,
+            small_dispatched: 0,
+            large_dispatched: 0,
+        }
+    }
+
+    pub fn push(&mut self, item: WorkItem<T>) {
+        match item.class {
+            WorkClass::SmallBatch => self.small.push_back(item),
+            WorkClass::LargeChunk => self.large.push_back(item),
+        }
+    }
+
+    pub fn push_front(&mut self, item: WorkItem<T>) {
+        match item.class {
+            WorkClass::SmallBatch => self.small.push_front(item),
+            WorkClass::LargeChunk => self.large.push_front(item),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.small.is_empty() && self.large.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.small.len() + self.large.len()
+    }
+
+    /// Pops the next eligible work item using byte-based DRR fairness.
+    pub fn pop_next(&mut self) -> Option<WorkItem<T>> {
+        if self.is_empty() {
+            return None;
+        }
+        // Fast paths when only one class has pending work.
+        if self.small.is_empty() {
+            let item = self.large.pop_front()?;
+            self.large_dispatched += 1;
+            return Some(item);
+        }
+        if self.large.is_empty() {
+            let item = self.small.pop_front()?;
+            self.small_dispatched += 1;
+            return Some(item);
+        }
+
+        // Bounded DRR rounds so neither class can starve.
+        for _ in 0..8 {
+            if self.prefer_small {
+                self.small_deficit = self.small_deficit.saturating_add(self.small_quantum);
+                if let Some(front) = self.small.front() {
+                    if front.byte_cost <= self.small_deficit {
+                        let item = self.small.pop_front()?;
+                        self.small_deficit = self.small_deficit.saturating_sub(item.byte_cost);
+                        self.small_dispatched += 1;
+                        self.prefer_small = false;
+                        return Some(item);
+                    }
+                }
+                self.prefer_small = false;
+            } else {
+                self.large_deficit = self.large_deficit.saturating_add(self.large_quantum);
+                if let Some(front) = self.large.front() {
+                    if front.byte_cost <= self.large_deficit {
+                        let item = self.large.pop_front()?;
+                        self.large_deficit = self.large_deficit.saturating_sub(item.byte_cost);
+                        self.large_dispatched += 1;
+                        self.prefer_small = true;
+                        return Some(item);
+                    }
+                }
+                self.prefer_small = true;
+            }
+        }
+        let item = self.small.pop_front().or_else(|| self.large.pop_front())?;
+        match item.class {
+            WorkClass::SmallBatch => self.small_dispatched += 1,
+            WorkClass::LargeChunk => self.large_dispatched += 1,
+        }
+        Some(item)
+    }
+}
+
+#[cfg(test)]
+mod drr_tests {
+    use super::*;
+
+    #[test]
+    fn drr_balances_small_batches_and_large_chunks() {
+        let mut q = DrrWorkQueue::new(1024 * 1024, 4 * 1024 * 1024);
+        for i in 0..4 {
+            q.push(WorkItem {
+                class: WorkClass::LargeChunk,
+                byte_cost: 4 * 1024 * 1024,
+                payload: format!("large-{i}"),
+            });
+            q.push(WorkItem {
+                class: WorkClass::SmallBatch,
+                byte_cost: 512 * 1024,
+                payload: format!("small-{i}"),
+            });
+        }
+        let mut seen = Vec::new();
+        while let Some(it) = q.pop_next() {
+            seen.push(it.payload);
+        }
+        assert_eq!(seen.len(), 8);
+        assert_eq!(q.small_dispatched, 4);
+        assert_eq!(q.large_dispatched, 4);
+        // Verify alternation (small batch is never starved behind all large chunks).
+        assert!(seen[0].starts_with("small-"));
+        assert!(seen[1].starts_with("large-"));
+    }
+}

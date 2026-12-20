@@ -155,6 +155,10 @@ enum Commands {
         fingerprint: String,
         #[arg(long, default_value = "nexfuse_tx_journal.db")]
         journal: PathBuf,
+        #[arg(long, default_value_t = 1)]
+        paths: usize,
+        #[arg(long = "path-map")]
+        path_maps: Vec<String>,
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
     },
@@ -842,6 +846,8 @@ async fn main() {
             port,
             fingerprint,
             journal,
+            paths,
+            path_maps,
             chunk_size,
         } => {
             let target_addr = match parse_target(&to, port) {
@@ -851,6 +857,48 @@ async fn main() {
                     std::process::exit(1);
                 }
             };
+            let specs: Vec<MultipathWorkerSpec> = if !path_maps.is_empty() {
+                let mut parsed = Vec::with_capacity(path_maps.len());
+                for (i, raw) in path_maps.iter().enumerate() {
+                    let Some((src_part, dst_part)) = raw.split_once('=') else {
+                        eprintln!("Error: invalid --path-map '{raw}'");
+                        std::process::exit(1);
+                    };
+                    let mut sp = src_part.split('%');
+                    let ip_str = sp.next().unwrap_or(src_part);
+                    let bind_ip: std::net::IpAddr = ip_str.parse().unwrap_or_else(|e| {
+                        eprintln!("Error: invalid source IP '{raw}': {e}");
+                        std::process::exit(1);
+                    });
+                    let interface_index = sp.next().and_then(|s| s.parse::<u32>().ok());
+                    let dst_addr = parse_target(dst_part, port).unwrap_or_else(|e| {
+                        eprintln!("Error: {e}");
+                        std::process::exit(1);
+                    });
+                    parsed.push(MultipathWorkerSpec {
+                        path_id: format!("folder-map-{i}-{ip_str}"),
+                        bind_ip: Some(bind_ip),
+                        interface_index,
+                        target_addr: Some(dst_addr),
+                        throttle_bps: None,
+                        latency_ms: 0,
+                        fail_after_chunks: None,
+                    });
+                }
+                parsed
+            } else {
+                (0..paths.max(1))
+                    .map(|i| MultipathWorkerSpec {
+                        path_id: format!("folder-path-{i}"),
+                        bind_ip: None,
+                        interface_index: None,
+                        target_addr: None,
+                        throttle_bps: None,
+                        latency_ms: 0,
+                        fail_after_chunks: None,
+                    })
+                    .collect()
+            };
             let opts = FolderSendOptions {
                 target_addr,
                 server_name: target_addr.ip().to_string(),
@@ -858,18 +906,33 @@ async fn main() {
                 source_dir: dir,
                 journal_path: journal,
                 chunk_size,
+                paths: specs,
             };
             match send_folder(opts).await {
                 Ok(r) => {
                     println!(
-                        "FOLDER SENT files={} dirs={} bytes={} batches={} scan={}ms elapsed={:.3}s",
+                        "FOLDER SENT files={} dirs={} bytes={} batches={} drr_small={} drr_large={} scan={}ms elapsed={:.3}s",
                         r.files,
                         r.dirs,
                         r.bytes,
                         r.small_batches,
+                        r.drr_small_dispatched,
+                        r.drr_large_dispatched,
                         r.manifest_scan_ms,
                         r.elapsed_secs
                     );
+                    for m in r.per_path {
+                        println!(
+                            "  path={} local={} remote={} items={} bytes={} failures={} elapsed={}ms",
+                            m.path_id,
+                            m.local_addr.as_deref().unwrap_or("-"),
+                            m.remote_addr.as_deref().unwrap_or("-"),
+                            m.chunks_completed,
+                            m.bytes_transferred,
+                            m.failures,
+                            m.elapsed_ms
+                        );
+                    }
                     0
                 }
                 Err(e) => {
