@@ -1,4 +1,8 @@
-//! Storage preflight, safe relative-path validation, streaming BLAKE3, and atomic staging files.
+//! Storage preflight, safe relative-path validation, streaming BLAKE3, atomic staging,
+//! durable `rusqlite` recovery journal, and recursive directory manifests.
+
+pub mod journal;
+pub mod manifest;
 
 use nexfuse_core::{NexFuseError, DEFAULT_CHUNK_SIZE};
 use std::fs::{self, File, OpenOptions};
