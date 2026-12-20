@@ -10,19 +10,22 @@
 | Phase 0–4 — Toolchain, Single-Path, Protocol, Scheduler, Simulator, Binding, Smart Auto | `6009697`–`ee968d8` | **Completed (software/loopback)** |
 | Phase 5.1–5.10 — Journal, Manifest, Lifecycle FSM, `--path-map`, DPAPI, Folder Transfer, Test Kit | `3ec575c`–`15a8e17` | **Completed (localhost/core)** |
 | Phase 5.11 — `99%` Durable Resume Added (`10%`, `50%`, `90%`, `99%`) | `65557b2` | **Verified** |
-| Phase 5.12–5.14 — `5 GiB` Stress, `1,002`-File Folder Transfer, Readiness Audit & `physical-test-kit.zip` | *(this commit)* | **Completed (localhost/audit)** |
+| Phase 5.12–5.14 — `5 GiB` Stress, `1,002`-File Folder Transfer, Readiness Audit & `physical-test-kit.zip` | `702b770`–`e121db2` | **Completed (localhost/audit)** |
+| Phase 6.1 — Tauri 2 Desktop Application Foundation (`apps/desktop/`) | *(this commit)* | **Completed (foundation + read-only IPC)** |
 
 ## Release Artifacts
-- `target/release/nexfuse.exe` SHA-256: `5b68d28737cf89674b47775d20b6b450208e9876a3f47dfe0c91360bf12aacb0`
+- `target/release/nexfuse.exe` (`8.81 MiB`, `9,238,528` bytes)
+- `target/release/nexfuse-desktop.exe` (`11.74 MiB`, `12,311,040` bytes) — idle Rust host `29.59 MiB` WS (`30.80 MiB` PeakWS, `0.109 s` CPU at 3s).
 - `physical-test-kit.zip` (`3.64 MiB`, `3,813,032` bytes, gitignored; zero private keys/journals/secrets).
 
 ## Total Automated Tests
-- **44 unique tests passing** (`42` default + `2` `test-hooks`), zero clippy warnings.
+- **Rust:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo test -p nexfuse-transfer --features test-hooks` (**23/23**) all PASS.
+- **Frontend:** `tsc --noEmit`, `eslint . --max-warnings=0`, Vitest (**4/4 PASS**), and Vite/Tauri production builds all PASS.
 
 ## Honest Remaining Gaps (See `docs/04-testing/backend-readiness-audit.md`)
 - Physical two-laptop Wi-Fi + Ethernet transfer & 20% target (**NOT RUN**).
-- Multipath wiring inside `folder.rs` (`MultipathWorkerSpec` / `ChunkScheduler` / DRR queues).
-- Automatic live CLI `transfers resume` across killed `nexfuse.exe` PIDs.
-- mDNS-SD discovery, interactive SAS pairing, Windows Native Wi-Fi connect/scan (`WlanScan`/`WlanConnect`).
-- `10,000` mixed / `100,000` small-file stress runs (not yet executed).
-- Tauri 2 desktop UI (correctly deferred until physical multipath PoC passes).
+- Native Wi-Fi connect/disconnect consent workflow (`#23`, **PARTIAL**).
+- SAS pairing commit-reveal hardening.
+- Exact `99%` sender-only live kill (prior test 10 observed `100%` flushed before kill).
+- Recursive folder live crash recovery & realistic mixed-size stress testing.
+- Phase 6.2 desktop workflows (interactive send/receive, live progress charts, OS folder picker, device pairing UI).
