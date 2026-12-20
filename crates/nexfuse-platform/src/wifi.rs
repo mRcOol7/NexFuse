@@ -167,13 +167,157 @@ pub fn scan_wifi_networks() -> Result<Vec<WifiNetworkInfo>, NexFuseError> {
     Ok(Vec::new())
 }
 
+/// Snapshot of a connection state taken before an app-managed Wi-Fi change so it can be restored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionSnapshot {
+    pub adapter_description: String,
+    pub previous_ssid: Option<String>,
+}
+
+/// Explicit user-consent contract shared by CLI prompts and future Tauri 2 dialogs.
+pub trait WifiConsentPrompt: Send + Sync {
+    fn approve_connect(&self, adapter: &str, ssid: &str) -> bool;
+    fn approve_disconnect(&self, adapter: &str) -> bool;
+}
+
+/// Platform-independent Wi-Fi control port (enables safe mock testing without touching live NICs).
+pub trait WifiController {
+    fn trigger_scan(&self, adapter: &str) -> Result<(), NexFuseError>;
+    fn connect_with_consent(
+        &self,
+        adapter: &str,
+        ssid: &str,
+        consent: &dyn WifiConsentPrompt,
+    ) -> Result<ConnectionSnapshot, NexFuseError>;
+    fn disconnect_with_consent(
+        &self,
+        adapter: &str,
+        consent: &dyn WifiConsentPrompt,
+    ) -> Result<(), NexFuseError>;
+    fn restore(&self, snapshot: &ConnectionSnapshot) -> Result<(), NexFuseError>;
+}
+
+/// Triggers an active `WlanScan` on Windows interfaces (never alters connections or credentials).
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+pub fn trigger_active_wlan_scan() -> Result<(), NexFuseError> {
+    use windows_sys::Win32::NetworkManagement::WiFi::{
+        WlanCloseHandle, WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanScan,
+        WLAN_INTERFACE_INFO_LIST,
+    };
+    let mut ver = 0u32;
+    let mut handle = std::ptr::null_mut();
+    let rc = unsafe { WlanOpenHandle(2, std::ptr::null(), &mut ver, &mut handle) };
+    if rc != 0 {
+        return Err(NexFuseError::Io(std::io::Error::from_raw_os_error(
+            rc as i32,
+        )));
+    }
+    let mut list_ptr: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+    let enum_rc = unsafe { WlanEnumInterfaces(handle, std::ptr::null(), &mut list_ptr) };
+    if enum_rc == 0 && !list_ptr.is_null() {
+        let count = unsafe { (*list_ptr).dwNumberOfItems as usize };
+        let items =
+            unsafe { std::slice::from_raw_parts((*list_ptr).InterfaceInfo.as_ptr(), count) };
+        for it in items {
+            let _ = unsafe {
+                WlanScan(
+                    handle,
+                    &it.InterfaceGuid,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            };
+        }
+        unsafe { WlanFreeMemory(list_ptr as *const core::ffi::c_void) };
+    }
+    unsafe { WlanCloseHandle(handle, std::ptr::null()) };
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    struct FixedConsent(bool);
+    impl WifiConsentPrompt for FixedConsent {
+        fn approve_connect(&self, _adapter: &str, _ssid: &str) -> bool {
+            self.0
+        }
+        fn approve_disconnect(&self, _adapter: &str) -> bool {
+            self.0
+        }
+    }
+
+    struct MockWifi {
+        connected_ssid: Mutex<Option<String>>,
+    }
+    impl WifiController for MockWifi {
+        fn trigger_scan(&self, _adapter: &str) -> Result<(), NexFuseError> {
+            Ok(())
+        }
+        fn connect_with_consent(
+            &self,
+            adapter: &str,
+            ssid: &str,
+            consent: &dyn WifiConsentPrompt,
+        ) -> Result<ConnectionSnapshot, NexFuseError> {
+            if !consent.approve_connect(adapter, ssid) {
+                return Err(NexFuseError::Rejected("user denied Wi-Fi connect".into()));
+            }
+            let prev = self.connected_ssid.lock().unwrap().replace(ssid.into());
+            Ok(ConnectionSnapshot {
+                adapter_description: adapter.into(),
+                previous_ssid: prev,
+            })
+        }
+        fn disconnect_with_consent(
+            &self,
+            adapter: &str,
+            consent: &dyn WifiConsentPrompt,
+        ) -> Result<(), NexFuseError> {
+            if !consent.approve_disconnect(adapter) {
+                return Err(NexFuseError::Rejected(
+                    "user denied Wi-Fi disconnect".into(),
+                ));
+            }
+            *self.connected_ssid.lock().unwrap() = None;
+            Ok(())
+        }
+        fn restore(&self, snapshot: &ConnectionSnapshot) -> Result<(), NexFuseError> {
+            *self.connected_ssid.lock().unwrap() = snapshot.previous_ssid.clone();
+            Ok(())
+        }
+    }
 
     #[test]
     fn list_wifi_interfaces_runs_without_panic() {
-        // Succeeds with real list on Windows Wi-Fi hosts, or clean OS error when service absent.
         let _ = list_wifi_interfaces();
+    }
+
+    #[test]
+    fn mock_wifi_enforces_consent_and_restores_previous_connection() {
+        let wifi = MockWifi {
+            connected_ssid: Mutex::new(Some("Home-WiFi".into())),
+        };
+        assert!(wifi
+            .connect_with_consent("USB-WiFi", "Hotspot", &FixedConsent(false))
+            .is_err());
+        assert_eq!(
+            *wifi.connected_ssid.lock().unwrap(),
+            Some("Home-WiFi".into())
+        );
+
+        let snap = wifi
+            .connect_with_consent("USB-WiFi", "Hotspot", &FixedConsent(true))
+            .unwrap();
+        assert_eq!(*wifi.connected_ssid.lock().unwrap(), Some("Hotspot".into()));
+        wifi.restore(&snap).unwrap();
+        assert_eq!(
+            *wifi.connected_ssid.lock().unwrap(),
+            Some("Home-WiFi".into())
+        );
     }
 }

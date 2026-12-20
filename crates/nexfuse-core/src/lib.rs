@@ -1,5 +1,6 @@
 //! Shared NexFuse domain types, confirmed defaults, errors, protocol envelopes, and helpers.
 
+pub mod contracts;
 pub mod session;
 
 use serde::{Deserialize, Serialize};
