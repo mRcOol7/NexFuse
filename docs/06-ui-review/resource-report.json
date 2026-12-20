@@ -1,0 +1,340 @@
+﻿{
+    "RootPid":  20196,
+    "StartupToWindowMs":  225,
+    "Dpi":  120,
+    "ScalePercent":  125,
+    "PhysicalWindowSize":  "1618x1047",
+    "ExePath":  "C:\\Projects\\NexFuse\\target\\release\\nexfuse-desktop.exe",
+    "ExeBytes":  12311040,
+    "ExeMiB":  11.74,
+    "Samples":  [
+                    {
+                        "Seconds":  5,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  474.95,
+                        "SumPeakWS_MiB":  488.87,
+                        "TotalPrivate_MiB":  289.25,
+                        "TotalCPU_s":  6.046,
+                        "Processes":  [
+                                          {
+                                              "PID":  20196,
+                                              "Role":  "host",
+                                              "Name":  "nexfuse-desktop.exe",
+                                              "WS_MiB":  29.06,
+                                              "PeakWS_MiB":  30.59,
+                                              "Private_MiB":  5.64,
+                                              "CPU_s":  0.094
+                                          },
+                                          {
+                                              "PID":  8504,
+                                              "Role":  "wv2-browser",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  132.31,
+                                              "PeakWS_MiB":  133.75,
+                                              "Private_MiB":  37.09,
+                                              "CPU_s":  2.047
+                                          },
+                                          {
+                                              "PID":  16096,
+                                              "Role":  "wv2-gpu",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  85.56,
+                                              "PeakWS_MiB":  89.85,
+                                              "Private_MiB":  154.32,
+                                              "CPU_s":  1.953
+                                          },
+                                          {
+                                              "PID":  2564,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  40.8,
+                                              "PeakWS_MiB":  41.33,
+                                              "Private_MiB":  12.03,
+                                              "CPU_s":  0.203
+                                          },
+                                          {
+                                              "PID":  2400,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  21.13,
+                                              "PeakWS_MiB":  21.13,
+                                              "Private_MiB":  7.41,
+                                              "CPU_s":  0.047
+                                          },
+                                          {
+                                              "PID":  23836,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  86.23,
+                                              "PeakWS_MiB":  86.25,
+                                              "Private_MiB":  39.88,
+                                              "CPU_s":  1.562
+                                          },
+                                          {
+                                              "PID":  3136,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  66.91,
+                                              "PeakWS_MiB":  67.07,
+                                              "Private_MiB":  29.84,
+                                              "CPU_s":  0.109
+                                          },
+                                          {
+                                              "PID":  18688,
+                                              "Role":  "wv2-crashpad",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  12.95,
+                                              "PeakWS_MiB":  18.9,
+                                              "Private_MiB":  3.04,
+                                              "CPU_s":  0.031
+                                          }
+                                      ]
+                    },
+                    {
+                        "Seconds":  15,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  477.27,
+                        "SumPeakWS_MiB":  491.08,
+                        "TotalPrivate_MiB":  261.19,
+                        "TotalCPU_s":  7.171,
+                        "Processes":  [
+                                          {
+                                              "PID":  20196,
+                                              "Role":  "host",
+                                              "Name":  "nexfuse-desktop.exe",
+                                              "WS_MiB":  29.07,
+                                              "PeakWS_MiB":  30.59,
+                                              "Private_MiB":  5.64,
+                                              "CPU_s":  0.094
+                                          },
+                                          {
+                                              "PID":  8504,
+                                              "Role":  "wv2-browser",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  133.79,
+                                              "PeakWS_MiB":  134.27,
+                                              "Private_MiB":  38.75,
+                                              "CPU_s":  2.359
+                                          },
+                                          {
+                                              "PID":  16096,
+                                              "Role":  "wv2-gpu",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  84.54,
+                                              "PeakWS_MiB":  89.85,
+                                              "Private_MiB":  122.93,
+                                              "CPU_s":  2.328
+                                          },
+                                          {
+                                              "PID":  2564,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  40.93,
+                                              "PeakWS_MiB":  41.33,
+                                              "Private_MiB":  12.24,
+                                              "CPU_s":  0.203
+                                          },
+                                          {
+                                              "PID":  2400,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  21.13,
+                                              "PeakWS_MiB":  21.13,
+                                              "Private_MiB":  7.41,
+                                              "CPU_s":  0.047
+                                          },
+                                          {
+                                              "PID":  23836,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  87.94,
+                                              "PeakWS_MiB":  87.94,
+                                              "Private_MiB":  41.34,
+                                              "CPU_s":  2
+                                          },
+                                          {
+                                              "PID":  3136,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  66.92,
+                                              "PeakWS_MiB":  67.07,
+                                              "Private_MiB":  29.84,
+                                              "CPU_s":  0.109
+                                          },
+                                          {
+                                              "PID":  18688,
+                                              "Role":  "wv2-crashpad",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  12.95,
+                                              "PeakWS_MiB":  18.9,
+                                              "Private_MiB":  3.04,
+                                              "CPU_s":  0.031
+                                          }
+                                      ]
+                    },
+                    {
+                        "Seconds":  30,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  473.25,
+                        "SumPeakWS_MiB":  491.26,
+                        "TotalPrivate_MiB":  253.79,
+                        "TotalCPU_s":  8.03,
+                        "Processes":  [
+                                          {
+                                              "PID":  20196,
+                                              "Role":  "host",
+                                              "Name":  "nexfuse-desktop.exe",
+                                              "WS_MiB":  29.07,
+                                              "PeakWS_MiB":  30.59,
+                                              "Private_MiB":  5.64,
+                                              "CPU_s":  0.109
+                                          },
+                                          {
+                                              "PID":  8504,
+                                              "Role":  "wv2-browser",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  131.98,
+                                              "PeakWS_MiB":  134.27,
+                                              "Private_MiB":  36.99,
+                                              "CPU_s":  2.562
+                                          },
+                                          {
+                                              "PID":  16096,
+                                              "Role":  "wv2-gpu",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  83.39,
+                                              "PeakWS_MiB":  89.85,
+                                              "Private_MiB":  118.57,
+                                              "CPU_s":  2.547
+                                          },
+                                          {
+                                              "PID":  2564,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  40.78,
+                                              "PeakWS_MiB":  41.33,
+                                              "Private_MiB":  11.98,
+                                              "CPU_s":  0.203
+                                          },
+                                          {
+                                              "PID":  2400,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  21.13,
+                                              "PeakWS_MiB":  21.13,
+                                              "Private_MiB":  7.41,
+                                              "CPU_s":  0.047
+                                          },
+                                          {
+                                              "PID":  23836,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  87.03,
+                                              "PeakWS_MiB":  88.12,
+                                              "Private_MiB":  40.32,
+                                              "CPU_s":  2.422
+                                          },
+                                          {
+                                              "PID":  3136,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  66.92,
+                                              "PeakWS_MiB":  67.07,
+                                              "Private_MiB":  29.84,
+                                              "CPU_s":  0.109
+                                          },
+                                          {
+                                              "PID":  18688,
+                                              "Role":  "wv2-crashpad",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  12.95,
+                                              "PeakWS_MiB":  18.9,
+                                              "Private_MiB":  3.04,
+                                              "CPU_s":  0.031
+                                          }
+                                      ]
+                    },
+                    {
+                        "Seconds":  60,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  473.89,
+                        "SumPeakWS_MiB":  493.2,
+                        "TotalPrivate_MiB":  252.51,
+                        "TotalCPU_s":  8.171,
+                        "Processes":  [
+                                          {
+                                              "PID":  20196,
+                                              "Role":  "host",
+                                              "Name":  "nexfuse-desktop.exe",
+                                              "WS_MiB":  29.02,
+                                              "PeakWS_MiB":  30.59,
+                                              "Private_MiB":  5.55,
+                                              "CPU_s":  0.109
+                                          },
+                                          {
+                                              "PID":  8504,
+                                              "Role":  "wv2-browser",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  131.84,
+                                              "PeakWS_MiB":  134.27,
+                                              "Private_MiB":  36.85,
+                                              "CPU_s":  2.656
+                                          },
+                                          {
+                                              "PID":  16096,
+                                              "Role":  "wv2-gpu",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  83.21,
+                                              "PeakWS_MiB":  89.85,
+                                              "Private_MiB":  118.41,
+                                              "CPU_s":  2.547
+                                          },
+                                          {
+                                              "PID":  2564,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  40.91,
+                                              "PeakWS_MiB":  41.33,
+                                              "Private_MiB":  12.18,
+                                              "CPU_s":  0.203
+                                          },
+                                          {
+                                              "PID":  2400,
+                                              "Role":  "wv2-utility",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  21.13,
+                                              "PeakWS_MiB":  21.13,
+                                              "Private_MiB":  7.41,
+                                              "CPU_s":  0.047
+                                          },
+                                          {
+                                              "PID":  23836,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  86.94,
+                                              "PeakWS_MiB":  88.12,
+                                              "Private_MiB":  40.32,
+                                              "CPU_s":  2.422
+                                          },
+                                          {
+                                              "PID":  3136,
+                                              "Role":  "wv2-renderer",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  67.89,
+                                              "PeakWS_MiB":  69.01,
+                                              "Private_MiB":  28.75,
+                                              "CPU_s":  0.156
+                                          },
+                                          {
+                                              "PID":  18688,
+                                              "Role":  "wv2-crashpad",
+                                              "Name":  "msedgewebview2.exe",
+                                              "WS_MiB":  12.95,
+                                              "PeakWS_MiB":  18.9,
+                                              "Private_MiB":  3.04,
+                                              "CPU_s":  0.031
+                                          }
+                                      ]
+                    }
+                ]
+}

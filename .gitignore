@@ -10,6 +10,7 @@ Cargo.lock
 .vscode/
 .idea/
 physical-test-kit.zip
+NexFuse-UI-Review.zip
 apps/desktop/node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/gen/
