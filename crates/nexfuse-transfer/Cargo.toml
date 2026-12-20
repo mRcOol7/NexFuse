@@ -16,8 +16,10 @@ nexfuse-network = { path = "../nexfuse-network" }
 nexfuse-storage = { path = "../nexfuse-storage" }
 nexfuse-turbo = { path = "../nexfuse-turbo" }
 rcgen.workspace = true
+rusqlite.workspace = true
 rustls.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
