@@ -575,10 +575,12 @@ pub async fn send_multipath(
             loop {
                 let lease = {
                     let mut s = sched_c.lock().await;
+                    let now = start.elapsed().as_millis() as u64;
+                    s.expire_stale_leases(now);
                     if s.completed_count() == s.total_chunks() {
                         break;
                     }
-                    s.lease_next(&spec.path_id, start.elapsed().as_millis() as u64)
+                    s.lease_next(&spec.path_id, now)
                 };
                 let Some(lease) = lease else {
                     tokio::time::sleep(Duration::from_millis(5)).await;

@@ -1,4 +1,6 @@
-//! Adapter enumeration, change monitoring, interface-bound sockets, and per-path metrics.
+//! Adapter enumeration, change monitoring, interface-bound sockets, Smart Auto selector, and metrics.
+
+pub mod selector;
 
 use nexfuse_core::NexFuseError;
 pub use nexfuse_platform::{
