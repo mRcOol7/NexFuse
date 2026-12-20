@@ -50,6 +50,10 @@ cargo build --release -p nexfuse-cli
 .\target\release\nexfuse.exe multipath-receive --dest D:\Received --bind 127.0.0.1 --port 45870
 .\target\release\nexfuse.exe multipath-send --file .\sample.bin --to 127.0.0.1 --port 45870 --fingerprint <SHA256> --path-map WIFI_SRC_IP%WIFI_IDX=WIFI_DST_IP:45870 --path-map ETH_SRC_IP%ETH_IDX=ETH_DST_IP:45870
 
+# Recursive folder transfer (empty dirs, zero-byte, Unicode/Gujarati/Hindi, small-file batching + 4 MiB chunks)
+.\target\release\nexfuse.exe folder-receive --dest D:\Received --bind 127.0.0.1 --port 45870 --journal .\rx.db
+.\target\release\nexfuse.exe folder-send --dir .\my-folder --to 127.0.0.1 --port 45870 --fingerprint <SHA256> --journal .\tx.db
+
 # Recursive folder scan & SQLite transfer lifecycle CLI
 .\target\release\nexfuse.exe scan --dir .\my-folder --journal .\nexfuse_journal.db --transfer-id tx-1
 .\target\release\nexfuse.exe transfers --journal .\nexfuse_journal.db list
