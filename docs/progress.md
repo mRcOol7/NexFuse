@@ -13,17 +13,18 @@
 | Phase 5.12–5.14 — `5 GiB` Stress, `1,002`-File Folder Transfer, Readiness Audit & `physical-test-kit.zip` | `702b770`–`e121db2` | **Completed (localhost/audit)** |
 | Phase 6.1 — Tauri 2 Desktop Application Foundation (`apps/desktop/`) | `e4e7c49`–`2a83eef` | **Completed (foundation + UI audit)** |
 | Phase 6.2 — Premium Desktop Design System & Shared Components | `197ae3e`–`752609c` | **Completed (visual foundation)** |
-| Phase 6.3 — Intelligent Overview Dashboard & `MultipathVisualizer` | *(this commit)* | **Completed (pending visual review)** |
+| Phase 6.3 — Intelligent Overview Dashboard & `MultipathVisualizer` | `69277e8`–`fa216a2` | **Completed (visually approved w/ fixes)** |
+| Phase 6.4 — Integrated Network Connection Manager & Preference IPC | *(this commit)* | **Completed (pending review)** |
 
 ## Release Artifacts
 - `target/release/nexfuse.exe` (`8.81 MiB`, `9,238,528` bytes)
-- `target/release/nexfuse-desktop.exe` (`11.75 MiB`, `12,319,232` bytes) — warm startup `217 ms`, `473.50 MiB` 8-proc WS / `327.19 MiB` Private at T+5s.
+- `target/release/nexfuse-desktop.exe` (`11.73 MiB`, `12,301,312` bytes) — warm startup `224 ms`, `495.87 MiB` 8-proc WS / `286.99 MiB` Private at T+60s.
 - `physical-test-kit.zip` (`3.64 MiB`, gitignored; zero secrets).
-- `NexFuse-Phase-6.3-UI-Review.zip` (gitignored; native + browser screenshots + audit + JSONs).
+- `NexFuse-Phase-6.4-UI-Review.zip` (gitignored; screenshots + capability audit + JSONs).
 
 ## Total Automated Tests
-- **Rust:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo test -p nexfuse-transfer --features test-hooks` (**23/23**) all PASS.
-- **Frontend:** `tsc --noEmit`, `eslint . --max-warnings=0`, Vitest (**10/10 PASS**), **7/7** Overview viewport checks PASS, and Vite/Tauri production builds all PASS.
+- **Rust:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (incl. `network_preferences_roundtrip_atomically`), and `cargo test -p nexfuse-transfer --features test-hooks` (**23/23**) all PASS.
+- **Frontend:** `tsc --noEmit`, `eslint . --max-warnings=0`, Vitest (**12/12 PASS**), **7/7** Networks viewport checks PASS, and Vite/Tauri production builds all PASS.
 
 ## Honest Remaining Gaps (See `docs/04-testing/backend-readiness-audit.md`)
 - Physical two-laptop Wi-Fi + Ethernet transfer & 20% target (**NOT RUN**).

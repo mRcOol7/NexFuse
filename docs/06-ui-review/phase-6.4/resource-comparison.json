@@ -1,0 +1,39 @@
+﻿{
+    "StartupMs":  224,
+    "Dpi":  120,
+    "ScalePercent":  125,
+    "PhysicalWindowSize":  "1618x1047",
+    "ExeBytes":  12301312,
+    "ExeMiB":  11.73,
+    "NativeScreenshotBytes":  138743,
+    "Samples":  [
+                    {
+                        "Seconds":  5,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  475.76,
+                        "TotalPrivate_MiB":  351.43,
+                        "TotalCPU_s":  5.281
+                    },
+                    {
+                        "Seconds":  15,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  485.41,
+                        "TotalPrivate_MiB":  327.99,
+                        "TotalCPU_s":  6.359
+                    },
+                    {
+                        "Seconds":  30,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  497.21,
+                        "TotalPrivate_MiB":  313.83,
+                        "TotalCPU_s":  8.422
+                    },
+                    {
+                        "Seconds":  60,
+                        "ProcessCount":  8,
+                        "TotalWS_MiB":  495.87,
+                        "TotalPrivate_MiB":  286.99,
+                        "TotalCPU_s":  9.952
+                    }
+                ]
+}
