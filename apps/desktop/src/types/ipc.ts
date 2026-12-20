@@ -102,6 +102,22 @@ export interface TransferSummaryItem {
   updated_at_ms: number;
 }
 
+export interface NetworkPreferences {
+  transfer_mode: TransferMode;
+  disabled_adapter_ids: string[];
+  manual_selected_adapter_ids: string[];
+  consented_metered_adapter_ids: string[];
+}
+
+export interface PathDecision {
+  path_id: string;
+  friendly_name: string;
+  eligible: boolean;
+  selected: boolean;
+  reason: string;
+  score: number;
+}
+
 export type DesktopEventPayload =
   | { type: "network_adapter_connected"; stable_id: string; friendly_name: string }
   | { type: "network_adapter_disconnected"; stable_id: string; friendly_name: string }

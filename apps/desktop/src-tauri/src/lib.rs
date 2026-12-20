@@ -19,6 +19,10 @@ pub fn run() {
             commands::get_public_identity,
             commands::list_network_adapters,
             commands::get_wifi_snapshot,
+            commands::trigger_wifi_scan,
+            commands::get_network_preferences,
+            commands::save_network_preferences,
+            commands::evaluate_transfer_paths,
             commands::get_available_storage,
             commands::list_transfer_history,
             commands::get_active_transfer_status,
@@ -29,6 +33,7 @@ pub fn run() {
             commands::start_device_discovery,
             commands::start_device_pairing,
             commands::connect_wifi_network,
+            commands::disconnect_wifi_network,
             commands::select_destination_folder,
             commands::run_storage_preflight,
         ])

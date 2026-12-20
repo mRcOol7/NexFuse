@@ -3,10 +3,13 @@
 
 use nexfuse_core::contracts::ApiError;
 use nexfuse_core::{
-    DEFAULT_CHUNK_SIZE, DEFAULT_PORT, GLOBAL_PAYLOAD_BUFFER_BUDGET, INITIAL_IN_FLIGHT_PER_PATH,
-    MAX_BATCH_PAYLOAD, PROTOCOL_VERSION, SMALL_FILE_THRESHOLD,
+    TransferMode, DEFAULT_CHUNK_SIZE, DEFAULT_PORT, GLOBAL_PAYLOAD_BUFFER_BUDGET,
+    INITIAL_IN_FLIGHT_PER_PATH, MAX_BATCH_PAYLOAD, PROTOCOL_VERSION, SMALL_FILE_THRESHOLD,
 };
-use nexfuse_platform::wifi::{list_wifi_interfaces, scan_wifi_networks, WifiNetworkInfo};
+use nexfuse_network::selector::{select_paths, PathCandidate, PathDecision};
+use nexfuse_platform::wifi::{
+    list_wifi_interfaces, scan_wifi_networks, trigger_active_wlan_scan, WifiNetworkInfo,
+};
 use nexfuse_platform::{
     current_platform, enumerate_adapters, NetworkAdapterInfo, PlatformCapabilities,
 };
@@ -198,6 +201,48 @@ pub fn get_wifi_snapshot() -> WifiSnapshotResponse {
             )),
         },
     }
+}
+
+pub fn trigger_wifi_scan() -> WifiSnapshotResponse {
+    #[cfg(target_os = "windows")]
+    let active_err = trigger_active_wlan_scan().err().map(|e| e.to_string());
+    #[cfg(not(target_os = "windows"))]
+    let active_err: Option<String> = None;
+
+    let mut snap = get_wifi_snapshot();
+    if snap.scan_note.is_none() {
+        snap.scan_note = active_err;
+    }
+    snap
+}
+
+/// Evaluates current local adapters through the real Rust `nexfuse_network::selector::select_paths`.
+/// Never duplicates path-selection or metered consent rules inside the frontend.
+pub fn evaluate_paths(
+    mode: TransferMode,
+    disabled_ids: &[String],
+    manual_ids: &[String],
+    consented_metered_ids: &[String],
+) -> Result<Vec<PathDecision>, ApiError> {
+    let adapters = enumerate_adapters().map_err(|e| ApiError::from(&e))?;
+    let candidates: Vec<PathCandidate> = adapters
+        .into_iter()
+        .filter(|a| !disabled_ids.contains(&a.stable_id))
+        .map(|adapter| {
+            let allow_metered = consented_metered_ids.contains(&adapter.stable_id);
+            let user_selected = manual_ids.contains(&adapter.stable_id);
+            PathCandidate {
+                reachable: false, // Peer reachability is only true after authenticated probe
+                rtt_ms: 0.0,
+                measured_bps: 0.0,
+                stability: 1.0,
+                allow_metered,
+                user_selected,
+                adapter,
+            }
+        })
+        .collect();
+    Ok(select_paths(mode, &candidates))
 }
 
 pub fn unavailable_error(command: &str, reason: &str) -> ApiError {

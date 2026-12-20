@@ -4,6 +4,8 @@ import type {
   AppInfoResponse,
   AppSettings,
   NetworkAdapterInfo,
+  NetworkPreferences,
+  PathDecision,
   PlatformCapabilities,
   PublicIdentityResponse,
   StorageInfoResponse,
@@ -54,6 +56,26 @@ export const nexfuseIpc = {
   getPublicIdentity: () => safeInvoke<PublicIdentityResponse>("get_public_identity"),
   listNetworkAdapters: () => safeInvoke<NetworkAdapterInfo[]>("list_network_adapters"),
   getWifiSnapshot: () => safeInvoke<WifiSnapshotResponse>("get_wifi_snapshot"),
+  triggerWifiScan: () => safeInvoke<WifiSnapshotResponse>("trigger_wifi_scan"),
+  getNetworkPreferences: () => safeInvoke<NetworkPreferences>("get_network_preferences"),
+  saveNetworkPreferences: (preferences: NetworkPreferences) =>
+    safeInvoke<NetworkPreferences>("save_network_preferences", { preferences }),
+  evaluateTransferPaths: () => safeInvoke<PathDecision[]>("evaluate_transfer_paths"),
+  connectWifiNetwork: (
+    interfaceDescription: string,
+    ssid: string,
+    explicitConsent: boolean,
+  ) =>
+    safeInvoke<void>("connect_wifi_network", {
+      interfaceDescription,
+      ssid,
+      explicitConsent,
+    }),
+  disconnectWifiNetwork: (interfaceDescription: string, explicitConsent: boolean) =>
+    safeInvoke<void>("disconnect_wifi_network", {
+      interfaceDescription,
+      explicitConsent,
+    }),
   getAvailableStorage: (path?: string) =>
     safeInvoke<StorageInfoResponse>("get_available_storage", path ? { path } : {}),
   listTransferHistory: () => safeInvoke<TransferSummaryItem[]>("list_transfer_history"),

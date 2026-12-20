@@ -6,10 +6,11 @@ use crate::services::{
     self, AppInfoResponse, PublicIdentityResponse, StorageInfoResponse, TransferSummaryItem,
     WifiSnapshotResponse,
 };
-use crate::state::AppState;
+use crate::state::{AppState, NetworkPreferences};
 use nexfuse_core::contracts::{
     ApiError, AppSettings, StartTransferRequest, StoragePreflightRequest, StoragePreflightResponse,
 };
+use nexfuse_network::selector::PathDecision;
 use nexfuse_platform::{NetworkAdapterInfo, PlatformCapabilities};
 use std::path::PathBuf;
 use tauri::State;
@@ -167,10 +168,110 @@ pub fn start_device_pairing(_device_id: String) -> Result<String, ApiError> {
 }
 
 #[tauri::command]
-pub fn connect_wifi_network(_interface_description: String, _ssid: String) -> Result<(), ApiError> {
+pub fn trigger_wifi_scan() -> WifiSnapshotResponse {
+    services::trigger_wifi_scan()
+}
+
+#[tauri::command]
+pub fn get_network_preferences(state: State<'_, AppState>) -> Result<NetworkPreferences, ApiError> {
+    state
+        .network_prefs
+        .lock()
+        .map(|p| p.clone())
+        .map_err(|_| ApiError {
+            code: "STATE_LOCK_ERROR".into(),
+            message: "Unable to read network preferences".into(),
+            recoverable: true,
+        })
+}
+
+#[tauri::command]
+pub fn save_network_preferences(
+    state: State<'_, AppState>,
+    preferences: NetworkPreferences,
+) -> Result<NetworkPreferences, ApiError> {
+    preferences
+        .save_to(&state.network_prefs_path)
+        .map_err(|e| ApiError {
+            code: "IO_ERROR".into(),
+            message: format!("Unable to persist network preferences: {e}"),
+            recoverable: true,
+        })?;
+    if let Ok(mut guard) = state.network_prefs.lock() {
+        *guard = preferences.clone();
+    }
+    Ok(preferences)
+}
+
+#[tauri::command]
+pub fn evaluate_transfer_paths(state: State<'_, AppState>) -> Result<Vec<PathDecision>, ApiError> {
+    let prefs = state
+        .network_prefs
+        .lock()
+        .map(|p| p.clone())
+        .map_err(|_| ApiError {
+            code: "STATE_LOCK_ERROR".into(),
+            message: "Unable to read network preferences".into(),
+            recoverable: true,
+        })?;
+    services::evaluate_paths(
+        prefs.transfer_mode,
+        &prefs.disabled_adapter_ids,
+        &prefs.manual_selected_adapter_ids,
+        &prefs.consented_metered_adapter_ids,
+    )
+}
+
+#[tauri::command]
+pub fn connect_wifi_network(
+    interface_description: String,
+    ssid: String,
+    explicit_consent: bool,
+) -> Result<(), ApiError> {
+    if interface_description.trim().is_empty() || ssid.trim().is_empty() {
+        return Err(ApiError {
+            code: "INVALID_ARGUMENT".into(),
+            message: "Adapter and network name are required".into(),
+            recoverable: false,
+        });
+    }
+    // Enforce explicit consent in Rust even if frontend controls are bypassed.
+    if !explicit_consent {
+        return Err(ApiError {
+            code: "CONSENT_REQUIRED".into(),
+            message: "Explicit user confirmation is required before changing Wi-Fi networks."
+                .into(),
+            recoverable: true,
+        });
+    }
     Err(services::unavailable_error(
         "connect_wifi_network",
-        "Native Wi-Fi connect/disconnect requires the Phase 6.2 explicit consent dialog.",
+        "Live Windows saved-profile switching is gated until physical multi-adapter testing is completed. Your current Wi-Fi connection was not changed.",
+    ))
+}
+
+#[tauri::command]
+pub fn disconnect_wifi_network(
+    interface_description: String,
+    explicit_consent: bool,
+) -> Result<(), ApiError> {
+    if interface_description.trim().is_empty() {
+        return Err(ApiError {
+            code: "INVALID_ARGUMENT".into(),
+            message: "Adapter description is required".into(),
+            recoverable: false,
+        });
+    }
+    if !explicit_consent {
+        return Err(ApiError {
+            code: "CONSENT_REQUIRED".into(),
+            message: "Explicit user confirmation is required before disconnecting Wi-Fi.".into(),
+            recoverable: true,
+        });
+    }
+    Err(services::unavailable_error(
+        "disconnect_wifi_network",
+        "Live Windows Wi-Fi disconnection is gated until physical multi-adapter testing is completed. Your current Wi-Fi connection was not changed.",
     ))
 }
 
