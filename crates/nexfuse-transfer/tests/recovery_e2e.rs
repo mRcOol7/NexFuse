@@ -1,14 +1,17 @@
 //! End-to-end durable crash recovery & resume verification tests.
 //! Verifies that previously flushed + SQLite-committed chunks are reused after reopening
-//! `TransferJournal` + `.nexfuse.part`, and ONLY missing chunks are retransmitted.
+//! `TransferJournal` + `.nexfuse.part` at 10%, 50%, 90%, and 99% progress, and ONLY missing
+//! chunks are retransmitted with exact final BLAKE3 equality and zero duplicate logical writes.
 
-use nexfuse_core::{blake3_hex, DEFAULT_CHUNK_SIZE};
+use nexfuse_core::blake3_hex;
 use nexfuse_storage::hash_file_streaming;
 use nexfuse_storage::journal::{TransferJournal, TransferLifecycleState};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+const TEST_CHUNK_SIZE: usize = 256 * 1024; // 256 KiB x 100 = 25 MiB (exact 1% granularity)
 
 struct TempDirGuard(PathBuf);
 impl TempDirGuard {
@@ -29,16 +32,15 @@ impl Drop for TempDirGuard {
 
 fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
     let work = TempDirGuard::new("nexfuse_resume");
-    let total_bytes = total_chunks * DEFAULT_CHUNK_SIZE as u64;
+    let total_bytes = total_chunks * TEST_CHUNK_SIZE as u64;
     let src_path = work.path().join("source.bin");
     let part_path = work.path().join("target.bin.nexfuse.part");
     let final_path = work.path().join("target.bin");
     let db_path = work.path().join("recovery.db");
 
-    // Generate deterministic source file.
     {
         let mut src = File::create(&src_path).unwrap();
-        let mut block = vec![0u8; DEFAULT_CHUNK_SIZE];
+        let mut block = vec![0u8; TEST_CHUNK_SIZE];
         for c in 0..total_chunks {
             block.fill(((c * 37) % 251) as u8);
             src.write_all(&block).unwrap();
@@ -66,7 +68,7 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
                 "target.bin",
                 "file",
                 total_bytes,
-                DEFAULT_CHUNK_SIZE,
+                TEST_CHUNK_SIZE,
                 total_chunks,
                 Some(&expected_hash),
                 Some(1234),
@@ -83,12 +85,12 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
             .truncate(true)
             .open(&part_path)
             .unwrap();
-        let mut buf = vec![0u8; DEFAULT_CHUNK_SIZE];
+        let mut buf = vec![0u8; TEST_CHUNK_SIZE];
         let mut committed = Vec::new();
         for idx in 0..interrupt_after_chunks {
             src.read_exact(&mut buf).unwrap();
             let h = blake3_hex(&buf);
-            part.seek(SeekFrom::Start(idx * DEFAULT_CHUNK_SIZE as u64))
+            part.seek(SeekFrom::Start(idx * TEST_CHUNK_SIZE as u64))
                 .unwrap();
             part.write_all(&buf).unwrap();
             part.sync_data().unwrap(); // Flush BEFORE commit.
@@ -102,7 +104,7 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
         assert_eq!(n as u64, interrupt_after_chunks);
         j.transition_state("tx-r", TransferLifecycleState::Interrupted, 2)
             .unwrap();
-        (eid, interrupt_after_chunks * DEFAULT_CHUNK_SIZE as u64)
+        (eid, interrupt_after_chunks * TEST_CHUNK_SIZE as u64)
     };
 
     // Run 2: reopen journal from disk, reconcile against staging file, resume ONLY missing chunks.
@@ -115,8 +117,10 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
         .unwrap();
     assert!(rec.staging_exists);
     assert_eq!(rec.durable_chunks.len() as u64, interrupt_after_chunks);
-    let missing_count = rec.missing_chunks.len() as u64;
-    assert_eq!(missing_count, total_chunks - interrupt_after_chunks);
+    assert_eq!(
+        rec.missing_chunks.len() as u64,
+        total_chunks - interrupt_after_chunks
+    );
 
     let mut retransmitted_bytes = 0u64;
     {
@@ -126,11 +130,11 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
             .write(true)
             .open(&part_path)
             .unwrap();
-        let mut buf = vec![0u8; DEFAULT_CHUNK_SIZE];
+        let mut buf = vec![0u8; TEST_CHUNK_SIZE];
         j2.transition_state("tx-r", TransferLifecycleState::Transferring, 4)
             .unwrap();
         for idx in rec.missing_chunks {
-            let offset = idx * DEFAULT_CHUNK_SIZE as u64;
+            let offset = idx * TEST_CHUNK_SIZE as u64;
             src.seek(SeekFrom::Start(offset)).unwrap();
             src.read_exact(&mut buf).unwrap();
             let h = blake3_hex(&buf);
@@ -146,7 +150,7 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
     assert_eq!(reused_bytes + retransmitted_bytes, total_bytes);
     assert_eq!(
         retransmitted_bytes,
-        (total_chunks - interrupt_after_chunks) * DEFAULT_CHUNK_SIZE as u64
+        (total_chunks - interrupt_after_chunks) * TEST_CHUNK_SIZE as u64
     );
 
     j2.transition_state("tx-r", TransferLifecycleState::Verifying, 5)
@@ -161,8 +165,9 @@ fn run_resume_at_chunk(interrupt_after_chunks: u64, total_chunks: u64) {
 }
 
 #[test]
-fn resumes_cleanly_from_10_50_90_percent_durable_progress() {
-    run_resume_at_chunk(1, 10); // 10%
-    run_resume_at_chunk(5, 10); // 50%
-    run_resume_at_chunk(9, 10); // 90%
+fn resumes_cleanly_from_10_50_90_99_percent_durable_progress() {
+    run_resume_at_chunk(10, 100); // 10%
+    run_resume_at_chunk(50, 100); // 50%
+    run_resume_at_chunk(90, 100); // 90%
+    run_resume_at_chunk(99, 100); // 99%
 }
