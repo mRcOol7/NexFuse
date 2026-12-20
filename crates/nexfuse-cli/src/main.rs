@@ -125,6 +125,10 @@ enum Commands {
         transfer_id: Option<String>,
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
+        /// Per-path throttle in bytes/sec for deterministic interruption testing (test-hooks only).
+        #[cfg(feature = "test-hooks")]
+        #[arg(long)]
+        throttle_bps: Option<f64>,
     },
     /// Manage persisted SQLite transfer records (`list`, `show`, `pause`, `cancel`, `history`).
     Transfers {
@@ -585,6 +589,8 @@ async fn main() {
             path_maps,
             transfer_id,
             chunk_size,
+            #[cfg(feature = "test-hooks")]
+            throttle_bps,
         } => {
             let target_addr = match parse_target(&to, port) {
                 Ok(a) => a,
@@ -635,6 +641,9 @@ async fn main() {
                         bind_ip: Some(bind_ip),
                         interface_index,
                         target_addr: Some(dst_addr),
+                        #[cfg(feature = "test-hooks")]
+                        throttle_bps,
+                        #[cfg(not(feature = "test-hooks"))]
                         throttle_bps: None,
                         latency_ms: 0,
                         fail_after_chunks: None,
