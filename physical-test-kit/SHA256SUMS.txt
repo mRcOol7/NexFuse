@@ -1,1 +1,1 @@
-5b68d28737cf89674b47775d20b6b450208e9876a3f47dfe0c91360bf12aacb0  target/release/nexfuse.exe
+d8be573c045c585e98cfef0e721eb440e011b9ebe84e8f5dce481d7731e54d65  target/release/nexfuse.exe
