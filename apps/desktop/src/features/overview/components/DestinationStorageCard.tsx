@@ -53,7 +53,7 @@ export function DestinationStorageCard({
               label={
                 configuredDestination
                   ? configuredDestination
-                  : "Available disk space (reference check)"
+                  : "System drive free space (destination not set)"
               }
               availableBytes={availableBytes}
               requiredBytes={isLow ? LOW_STORAGE_BYTES : undefined}

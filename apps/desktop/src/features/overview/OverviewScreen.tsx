@@ -102,6 +102,7 @@ export function OverviewScreen() {
       {activeTransfers.length === 0 ? (
         <MultipathVisualizer
           paths={standbyPaths}
+          peerConnected={discovered.length > 0}
           receiverLabel={discovered[0]?.display_name ?? "No peer connected"}
         />
       ) : null}

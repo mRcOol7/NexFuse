@@ -88,7 +88,7 @@ describe("Phase 6.3 Overview dashboard components", () => {
     expect(screen.getByText("Wi-Fi")).toBeInTheDocument();
     expect(screen.queryByText(/Loopback/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/VMware/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/not measured transfer speed/i)).toHaveLength(2);
+    expect(screen.getAllByText(/not transfer speed/i)).toHaveLength(2);
   });
 
   it("renders all nearby device states honestly", () => {
@@ -124,9 +124,19 @@ describe("Phase 6.3 Overview dashboard components", () => {
     expect(screen.getByText("Reachable")).toBeInTheDocument();
   });
 
-  it("renders active multipath transfer and inactive standby visualizer", () => {
-    const { rerender } = render(<MultipathVisualizer paths={[]} />);
-    expect(screen.getByText("Inactive")).toBeInTheDocument();
+  it("renders active multipath transfer and dashed inactive visualizer without peer", () => {
+    const { rerender } = render(
+      <MultipathVisualizer
+        peerConnected={false}
+        paths={[{ id: "w1", label: "Wi-Fi", kind: "WiFi", state: "connected" }]}
+      />,
+    );
+    expect(screen.getByText("No peer")).toBeInTheDocument();
+    expect(screen.getByTestId("dashed-inactive-path")).toBeInTheDocument();
+    expect(screen.getByText("Local only")).toBeInTheDocument();
+
+    rerender(<MultipathVisualizer paths={[]} />);
+    expect(screen.getByText("No peer")).toBeInTheDocument();
     expect(screen.getByText("Waiting for connection")).toBeInTheDocument();
 
     rerender(
@@ -180,6 +190,7 @@ describe("Phase 6.3 Overview dashboard components", () => {
     expect(screen.getByText("tx-5")).toBeInTheDocument();
     expect(screen.queryByText("tx-6")).not.toBeInTheDocument();
     expect(screen.getByText(/No receiving folder configured/i)).toBeInTheDocument();
+    expect(screen.getByText(/destination not set/i)).toBeInTheDocument();
     expect(screen.getByText(/Low available storage detected/i)).toBeInTheDocument();
   });
 });

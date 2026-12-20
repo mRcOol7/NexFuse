@@ -103,8 +103,8 @@ export function NetworkConnectionsSection({
                     </p>
                     <p className="truncate text-[12px] text-[var(--nf-text-muted)]">
                       {adapter.is_up
-                        ? `Link speed: ${formatLinkSpeed(adapter.link_speed_bps)} (not measured transfer speed)`
-                        : "Disconnected"}
+                        ? `Link speed ${formatLinkSpeed(adapter.link_speed_bps)} · not transfer speed`
+                        : "Cable or radio inactive"}
                     </p>
                   </div>
                 </div>

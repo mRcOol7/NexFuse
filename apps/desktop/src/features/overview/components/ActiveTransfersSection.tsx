@@ -114,6 +114,7 @@ export function ActiveTransfersSection({ transfers, onNavigate }: ActiveTransfer
               {item.paths && item.paths.length > 0 ? (
                 <MultipathVisualizer
                   compact
+                  peerConnected
                   senderLabel={item.direction === "Receive" ? item.peerLabel : "This device"}
                   receiverLabel={item.direction === "Receive" ? "This device" : item.peerLabel}
                   paths={item.paths}
