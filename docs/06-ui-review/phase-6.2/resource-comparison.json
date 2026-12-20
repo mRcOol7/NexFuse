@@ -1,0 +1,71 @@
+﻿{
+    "StartupMs":  218,
+    "Dpi":  120,
+    "ScalePercent":  125,
+    "PhysicalWindowSize":  "1618x1047",
+    "ExeBytes":  12315136,
+    "ExeMiB":  11.74,
+    "ProcessCount":  8,
+    "TotalWS_MiB":  472.01,
+    "TotalPrivate_MiB":  297.04,
+    "TotalCPU_s":  4.375,
+    "NativeScreenshotBytes":  96787,
+    "Processes":  [
+                      {
+                          "PID":  3928,
+                          "Name":  "nexfuse-desktop.exe",
+                          "WS_MiB":  29.21,
+                          "Private_MiB":  5.88,
+                          "CPU_s":  0.125
+                      },
+                      {
+                          "PID":  10260,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  121.4,
+                          "Private_MiB":  36.68,
+                          "CPU_s":  0.875
+                      },
+                      {
+                          "PID":  22120,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  88.63,
+                          "Private_MiB":  154.41,
+                          "CPU_s":  2.047
+                      },
+                      {
+                          "PID":  25904,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  36.84,
+                          "Private_MiB":  11.79,
+                          "CPU_s":  0.078
+                      },
+                      {
+                          "PID":  20972,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  20.75,
+                          "Private_MiB":  7.51,
+                          "CPU_s":  0.016
+                      },
+                      {
+                          "PID":  24368,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  91.6,
+                          "Private_MiB":  45.68,
+                          "CPU_s":  0.953
+                      },
+                      {
+                          "PID":  4756,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  73.41,
+                          "Private_MiB":  32.5,
+                          "CPU_s":  0.281
+                      },
+                      {
+                          "PID":  14072,
+                          "Name":  "msedgewebview2.exe",
+                          "WS_MiB":  10.17,
+                          "Private_MiB":  2.59,
+                          "CPU_s":  0
+                      }
+                  ]
+}

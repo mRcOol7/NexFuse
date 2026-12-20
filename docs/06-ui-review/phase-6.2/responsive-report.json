@@ -1,0 +1,63 @@
+{
+  "mode": "browser-rendered (headless Microsoft Edge CDP against built apps/desktop/dist)",
+  "note": "All 9 routes captured in both light and dark themes + collapsed sidebar (20 PNGs). Native DPI-aware Tauri screenshot captured separately.",
+  "generatedAt": "2026-12-20T11:49:43.607Z",
+  "viewports": [
+    {
+      "width": 960,
+      "height": 600,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    },
+    {
+      "width": 1280,
+      "height": 800,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    },
+    {
+      "width": 1536,
+      "height": 864,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "routesChecked": 9,
+      "anyOverflow": false,
+      "totalClipped": 0,
+      "totalUnlabeled": 0
+    }
+  ]
+}
