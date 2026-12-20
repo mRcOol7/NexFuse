@@ -1,5 +1,7 @@
 //! OS-specific platform adapters, runtime capability reporting, and native interface binding.
 
+pub mod wifi;
+
 use nexfuse_core::NexFuseError;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};

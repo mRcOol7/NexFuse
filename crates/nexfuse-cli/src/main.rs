@@ -5,8 +5,12 @@ use nexfuse_core::{
     format_bytes, DEFAULT_CHUNK_SIZE, DEFAULT_PORT, DEFAULT_STORAGE_SAFETY_MARGIN, PROTOCOL_VERSION,
 };
 use nexfuse_network::{current_platform, enumerate_adapters};
+use nexfuse_platform::wifi::{list_wifi_interfaces, scan_wifi_networks};
 use nexfuse_storage::journal::{TransferJournal, TransferLifecycleState};
 use nexfuse_storage::manifest::scan_tree_into_journal;
+use nexfuse_transfer::discovery::{
+    build_local_beacon, discover_peers, send_discovery_beacon, VisibilityMode,
+};
 use nexfuse_transfer::folder::{
     receive_folder, send_folder, FolderReceiveOptions, FolderSendOptions,
 };
@@ -14,6 +18,7 @@ use nexfuse_transfer::multipath::{
     receive_multipath, send_multipath, MultipathReceiveOptions, MultipathSendOptions,
     MultipathWorkerSpec,
 };
+use nexfuse_transfer::pairing::TrustedDeviceStore;
 use nexfuse_transfer::single_path::{
     receive_once, send_file, ProgressUpdate, ReceiveOptions, SendOptions,
 };
@@ -171,6 +176,61 @@ enum Commands {
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
     },
+    /// Discover nearby NexFuse peers via local UDP multicast (untrusted hints only).
+    Discover {
+        #[arg(long, default_value_t = 1500)]
+        timeout_ms: u64,
+    },
+    /// Send one local discovery beacon (no-op when visibility is `invisible`).
+    Advertise {
+        #[arg(long, default_value = "everyone")]
+        visibility: String,
+    },
+    /// Manage paired/trusted/revoked/blocked devices in SQLite.
+    Devices {
+        #[arg(long, default_value = "nexfuse_trust.db")]
+        store: PathBuf,
+        #[command(subcommand)]
+        action: DeviceAction,
+    },
+    /// Read-only Windows Native Wi-Fi and adapter manager commands.
+    Networks {
+        #[command(subcommand)]
+        action: NetworkAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DeviceAction {
+    List,
+    Add {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        fingerprint: String,
+    },
+    Revoke {
+        #[arg(long)]
+        id: String,
+    },
+    Block {
+        #[arg(long)]
+        id: String,
+    },
+    Remove {
+        #[arg(long)]
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum NetworkAction {
+    List,
+    Scan,
+    Status,
+    Capabilities,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1016,6 +1076,193 @@ async fn main() {
                 }
             }
         }
+        Commands::Discover { timeout_ms } => {
+            match discover_peers(std::time::Duration::from_millis(timeout_ms)).await {
+                Ok(peers) => {
+                    if peers.is_empty() {
+                        println!("No NexFuse peers discovered within {timeout_ms}ms.");
+                    } else {
+                        for p in peers {
+                            println!(
+                                "{}  {}  os={}  addr={}  port={}  fp_hint={}",
+                                p.beacon.device_id,
+                                p.beacon.display_name,
+                                p.beacon.os,
+                                p.source_addr.ip(),
+                                p.beacon.transfer_port,
+                                p.beacon.fingerprint_hint
+                            );
+                        }
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Commands::Advertise { visibility } => {
+            let mode = match VisibilityMode::parse(&visibility) {
+                Some(m) => m,
+                None => {
+                    eprintln!(
+                        "Error: invalid visibility '{visibility}' (use everyone|trusted|invisible)"
+                    );
+                    std::process::exit(1);
+                }
+            };
+            let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "nexfuse-device".into());
+            let beacon = build_local_beacon(format!("dev-{name}"), name, "unpaired".into());
+            match send_discovery_beacon(&beacon, mode).await {
+                Ok(()) => {
+                    println!("ADVERTISED (visibility={visibility})");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Commands::Devices { store, action } => {
+            let db = match TrustedDeviceStore::open(&store) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            match action {
+                DeviceAction::List => match db.list() {
+                    Ok(list) => {
+                        for d in list {
+                            println!(
+                                "{}  {}  revoked={}  blocked={}  fp={}",
+                                d.device_id,
+                                d.display_name,
+                                d.revoked,
+                                d.blocked,
+                                d.fingerprint_sha256
+                            );
+                        }
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+                DeviceAction::Add {
+                    id,
+                    name,
+                    fingerprint,
+                } => match db.upsert_trusted(&id, &name, &fingerprint, now) {
+                    Ok(()) => {
+                        println!("TRUSTED {id}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+                DeviceAction::Revoke { id } => match db.set_revoked(&id, true) {
+                    Ok(()) => {
+                        println!("REVOKED {id}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+                DeviceAction::Block { id } => match db.set_blocked(&id, true) {
+                    Ok(()) => {
+                        println!("BLOCKED {id}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+                DeviceAction::Remove { id } => match db.remove(&id) {
+                    Ok(()) => {
+                        println!("REMOVED {id}");
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+            }
+        }
+        Commands::Networks { action } => match action {
+            NetworkAction::List => match list_wifi_interfaces() {
+                Ok(list) => {
+                    for it in list {
+                        println!("{}  state={}", it.description, it.state_code);
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            },
+            NetworkAction::Scan => match scan_wifi_networks() {
+                Ok(nets) => {
+                    for n in nets {
+                        println!(
+                            "{:<24} signal={:>3}%  secured={}  connected={}  if={}",
+                            n.ssid,
+                            n.signal_quality_pct,
+                            n.security_enabled,
+                            n.is_connected,
+                            n.interface_description
+                        );
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            },
+            NetworkAction::Status => match enumerate_adapters() {
+                Ok(list) => {
+                    for a in list {
+                        println!(
+                            "{:<20} {:?} up={} if={} ipv4={:?}",
+                            a.friendly_name, a.kind, a.is_up, a.interface_index, a.ipv4_addresses
+                        );
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            },
+            NetworkAction::Capabilities => {
+                let c = current_platform();
+                println!(
+                    "os={} enum={} bind={} wifi_scan={} metered={}",
+                    c.os_name,
+                    c.supports_adapter_enumeration,
+                    c.supports_interface_binding,
+                    c.supports_wifi_scan,
+                    c.supports_metered_detection
+                );
+                0
+            }
+        },
     };
 
     if exit_code != 0 {

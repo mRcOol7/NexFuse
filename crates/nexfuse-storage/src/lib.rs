@@ -3,6 +3,7 @@
 
 pub mod journal;
 pub mod manifest;
+pub mod volume;
 
 use nexfuse_core::{NexFuseError, DEFAULT_CHUNK_SIZE};
 use std::fs::{self, File, OpenOptions};
