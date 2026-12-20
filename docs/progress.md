@@ -6,20 +6,21 @@
 ## Status Summary
 | Milestone | Commit | Status | Summary |
 |---|---|---|---|
-| Baseline (`NexFuse.md` v1.1 + SDLC docs + scaffold) | `e919866` | **Completed** | Preserved intact |
-| Phase 0 — Toolchain & Workspace Gate | `6009697` | **Completed** | Rust `1.100.1` + VS 2022 Build Tools + Win11 SDK `10.0.26100`; fmt/clippy/test/build green |
-| Phase 1 — Single-Path TLS CLI Engine | `efeae0c` | **Completed** | TCP + pinned `rustls` (`aws-lc-rs`), `4 MiB` chunks, BLAKE3, storage preflight, explicit approval |
-| Phase 1 — Loopback Test Evidence | `0125478` | **Completed** | Initial loopback evidence |
-| Step 1 — Phase 1 Hardening & 1 GiB Verification | `7f92324` | **Completed** | Test hooks gated behind `--features test-hooks`, constant-time TLS check, `preserve_for_resume()`, 1 GiB run measured (`12.58`/`13.57 MiB` PeakWS, exit `0`/`0`) |
-| Steps 2–4 — Multipath Protocol, Scheduler & Simulator | `498328e` | **Completed** | `PATH_JOIN`, `ReplayGuard`, `PathHealth`, `ChunkScheduler` (`TailAware`), Scenarios A–G simulator (6/6 pass) |
-| Step 5 — Windows Network Interface Manager | `faea5b0` | **Completed** | `GetAdaptersAddresses`, `IP_UNICAST_IF` / `IPV6_UNICAST_IF`, adapter diffing, `InterfaceMetrics` |
-| Step 6 — Multipath Loopback Integration | `c584599` | **Completed** | 1/2/3/4 concurrent TLS paths, failover, rogue `PATH_JOIN` rejection (3/3 pass) |
-| Step 7 — CLI Extensions & README | `06156db` | **Completed** | `capabilities`, `adapters`, `simulate`, `multipath-receive`, `multipath-send` |
-| Step 8 — Full Verification & Docs | *(this commit)* | **Completed** | 34/34 tests pass (32 default + 2 `test-hooks`), zero clippy warnings, release binary verified |
+| Baseline (`NexFuse.md` v1.1 + SDLC docs) | `e919866` | **Completed** | Preserved intact |
+| Phase 0 — Toolchain & Workspace Gate | `6009697` | **Completed** | Rust `1.100.1` + VS 2022 Build Tools + Win11 SDK `10.0.26100` |
+| Phase 1 — Single-Path TLS CLI Engine | `efeae0c` / `0125478` | **Completed** | Pinned `rustls`, `4 MiB` chunks, BLAKE3, storage preflight |
+| Phase 1 Hardening & 1 GiB Verification | `7f92324` | **Completed** | `test-hooks` feature gate, constant-time TLS check, `preserve_for_resume()` |
+| Phase 2–3 Software (Protocol, Scheduler, Simulator) | `498328e` | **Completed** | `PATH_JOIN`, `ReplayGuard`, `TailAware` scheduler, Scenarios A–G |
+| Windows Adapter Enumeration & Binding | `faea5b0` | **Completed** | `GetAdaptersAddresses`, `IP_UNICAST_IF` / `IPV6_UNICAST_IF`, metrics |
+| Multipath Loopback Integration | `c584599` | **Completed** | 1/2/3/4 TLS paths, failover, rogue `PATH_JOIN` rejection |
+| CLI Extensions & README | `06156db` | **Completed** | `capabilities`, `adapters`, `simulate`, `multipath-send/receive` |
+| **Phase 3.1** — Real Binding & `--bind-path` | `7fa67c4` | **Completed (software)** | `create_bound_tcp_socket` wired into `multipath.rs`; zero silent fallback |
+| **Phase 4** — Smart Auto Selector & Lease Expiry | `ee968d8` | **Completed (software)** | `SmartAuto`/`Turbo`/`Eco`/`Failover`/`Manual`, metered consent, bottleneck heuristic |
+| **Phase 5.1 & 5.2** — Recovery Journal & Manifest | `3ec575c` | **Completed (core)** | 7-table `rusqlite` WAL journal, flush-before-commit, `walkdir` 50-level scan, 64 KiB/1 MiB batching |
+| Verification & Docs Update | *(this commit)* | **Completed** | **40/40 unique tests pass**, zero warnings, 1 GiB `--bind-path` run verified |
 
-## Remaining Physical-Device Validation (Not Yet Run)
-- Connect Ethernet cable on `Killer E2600` and pair with a second Windows 11 laptop.
-- Measure isolated Wi-Fi-only, Ethernet-only, and combined Wi-Fi + Ethernet transfers (evaluating the **20% experimental target**).
-- Verify OS interface egress counters (e.g., Wireshark / Task Manager / `Get-NetAdapterStatistics`).
-- Implement durable `rusqlite` chunk-receipt journal + crash/reboot recovery tests (Phase 5) before claiming persistent restart recovery.
-- Keep Tauri 2 desktop frontend deferred until physical multipath PoC passes.
+## Pending Physical-Device & Later-Phase Gates
+- Physical two-laptop Wi-Fi + Ethernet transfer & 20% target evaluation (**Not Run**).
+- End-to-end CLI wiring of `TransferJournal` + `scan_tree_into_journal` into full folder send/receive with live process kill/restart resume.
+- `100,000` small-file & `5 GiB` stress benchmarks (deferred to dedicated benchmark pass).
+- Tauri 2 desktop UI (deferred until physical multipath PoC passes).

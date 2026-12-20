@@ -30,5 +30,14 @@ Confirmed release CLI omits `--corrupt-chunk` and `--simulate-available-bytes` (
 | 2 | `0.243 s` | `path-0`: 16, `path-1`: 9 | `0` | `0` | **Yes** — `ea117598...07424e732` |
 | 4 | `0.279 s` | `p0`: 3, `p1`: 4, `p2`: 3, `p3`: 15 | `0` | `0` | **Yes** — `ea117598...07424e732` |
 
+### 3.1 `1.00 GiB` Explicit `--bind-path` Multipath Run (Simulated Localhost)
+- `Wall`: `6.471 s` (`158.24 MiB/s`) | `Transfer`: `5.747 s` (`178.18 MiB/s`)
+- `Sender`: `PeakWS = 17.18 MiB`, `CPU = 1.484 s`, `ExitCode = 0`
+- `Receiver`: `PeakWS = 17.26 MiB`, `CPU = 1.563 s`, `ExitCode = 0`
+- `bound-0-127.0.0.1` (`127.0.0.1:59151 -> 127.0.0.1:45870`): `136` chunks (`570,425,344 B`)
+- `bound-1-127.0.0.1` (`127.0.0.1:59152 -> 127.0.0.1:45870`): `120` chunks (`503,316,480 B`)
+- `dup_ignored = 0`, exact BLAKE3 match `203afb47652afcd7fc472a9be2a1239831a3da1071904d24ac33dde8cfcc4c4a`
+- *Still simulated localhost — NOT proof of physical multi-NIC bandwidth aggregation.*
+
 ## 4. Physical Two-Device Multipath Benchmarks (Phase 3b — Pending Hardware)
 **Experimental Target:** ≥20% goodput improvement over fastest single path on identical datasets with TLS enabled. **Status: Not Run** (Ethernet currently disconnected; second laptop unavailable).
