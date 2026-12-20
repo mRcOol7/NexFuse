@@ -1,13 +1,19 @@
 import { ArrowDownToLine } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
+import { Button } from "@/components/ui";
 
 export function ReceiveScreen() {
   return (
     <EmptyState
       icon={ArrowDownToLine}
-      title="Receive workflow coming in Phase 6.2"
-      description="Explicit receiver approval prompts, destination folder selection, volume identity verification, and storage preflight checks will appear here."
-      statusNote="IPC contracts prepared: select_destination_folder and run_storage_preflight return structured UNAVAILABLE."
+      title="Waiting for incoming files"
+      description="When another device sends you files, you will be able to review the request, check available disk space, and choose a save location before accepting."
+      note="Incoming transfer approval controls are currently unavailable in this preview."
+      action={
+        <Button variant="secondary" size="sm" disabled>
+          Choose save folder
+        </Button>
+      }
     />
   );
 }

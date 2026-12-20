@@ -1,6 +1,8 @@
 import { Laptop } from "lucide-react";
 import { useDeviceStore } from "@/stores/deviceStore";
 import { EmptyState } from "@/components/common/EmptyState";
+import { DeviceCard } from "@/components/common/cards";
+import { Button } from "@/components/ui";
 
 export function DevicesScreen() {
   const discovered = useDeviceStore((s) => s.discovered);
@@ -9,31 +11,28 @@ export function DevicesScreen() {
     return (
       <EmptyState
         icon={Laptop}
-        title="No nearby devices discovered"
-        description="Local UDP multicast discovery and trusted device pairing will be wired in Phase 6.2 after SAS commit-reveal protocol hardening."
-        statusNote="IPC contracts prepared: start_device_discovery and start_device_pairing return structured UNAVAILABLE."
+        title="No nearby devices found"
+        description="Nearby computers running NexFuse on your local network will appear here once device discovery and secure pairing are turned on."
+        note="Automatic discovery and pairing are currently unavailable in this preview."
+        action={
+          <Button variant="secondary" size="sm" disabled>
+            Scan for devices
+          </Button>
+        }
       />
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)]">
-      <ul className="divide-y divide-[var(--nf-border-subtle)]">
-        {discovered.map((device) => (
-          <li
-            key={device.device_id}
-            className="flex items-center justify-between px-4 py-3 text-sm"
-          >
-            <div>
-              <p className="font-medium text-[var(--nf-text)]">{device.display_name}</p>
-              <p className="text-xs text-[var(--nf-text-muted)]">{device.os}</p>
-            </div>
-            <span className="font-mono-data text-xs text-[var(--nf-text-secondary)]">
-              {device.address}:{device.port}
-            </span>
-          </li>
-        ))}
-      </ul>
+    <div className="grid grid-cols-1 gap-3">
+      {discovered.map((device) => (
+        <DeviceCard
+          key={device.device_id}
+          name={device.display_name}
+          os={device.os}
+          address={`${device.address}:${device.port}`}
+        />
+      ))}
     </div>
   );
 }

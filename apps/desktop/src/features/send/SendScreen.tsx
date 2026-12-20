@@ -1,13 +1,19 @@
 import { ArrowUpFromLine } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
+import { Button } from "@/components/ui";
 
 export function SendScreen() {
   return (
     <EmptyState
       icon={ArrowUpFromLine}
-      title="Send workflow coming in Phase 6.2"
-      description="File and folder selection, peer picking, transfer mode controls (Smart Auto, Turbo, Eco, Failover, Manual), and multipath dispatch will connect here to the existing Rust transfer engine."
-      statusNote="IPC contract prepared: start_transfer returns structured UNAVAILABLE until interactive wiring is enabled."
+      title="Ready to send files"
+      description="File and folder selection, nearby device picking, and transfer mode options will be enabled here so you can share files directly over your local networks."
+      note="Interactive sending is currently unavailable in this preview."
+      action={
+        <Button variant="primary" size="sm" disabled>
+          Select files or folders
+        </Button>
+      }
     />
   );
 }

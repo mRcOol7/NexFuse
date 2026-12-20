@@ -1,10 +1,9 @@
 import { RefreshCw, Wifi } from "lucide-react";
 import { useNetworkStore } from "@/stores/networkStore";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { ErrorBanner } from "@/components/feedback/ErrorBanner";
+import { Badge, Button } from "@/components/ui";
+import { AlertBanner } from "@/components/feedback/AlertBanner";
 import { EmptyState } from "@/components/common/EmptyState";
-import { formatLinkSpeed } from "@/utils/format";
+import { NetworkCard } from "@/components/common/cards";
 
 export function NetworksScreen() {
   const adapters = useNetworkStore((s) => s.adapters);
@@ -15,13 +14,13 @@ export function NetworksScreen() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-[var(--nf-text)]">
-            Network Adapters
+          <h2 className="text-[17px] font-semibold text-[var(--nf-text)]">
+            Local network connections
           </h2>
-          <p className="text-xs text-[var(--nf-text-muted)]">
-            Read-only enumeration from OS networking APIs. Adapter configuration is never modified automatically.
+          <p className="text-[13px] text-[var(--nf-text-muted)]">
+            NexFuse never changes your Wi-Fi or Ethernet settings without asking first.
           </p>
         </div>
         <Button size="sm" onClick={() => void refresh()} disabled={loading}>
@@ -30,85 +29,60 @@ export function NetworksScreen() {
         </Button>
       </div>
 
-      {error ? <ErrorBanner error={error} /> : null}
+      {error ? (
+        <AlertBanner
+          tone="warning"
+          title="Network information unavailable"
+          description="Open NexFuse as a desktop app to view your Ethernet, Wi-Fi, and USB network connections."
+          actionLabel="Retry"
+          onAction={() => void refresh()}
+        />
+      ) : null}
 
       {adapters.length === 0 ? (
         <EmptyState
           icon={Wifi}
-          title="No adapters loaded"
-          description="Connect through the Tauri desktop runtime and refresh to enumerate local Ethernet, Wi-Fi, USB tethering, and loopback interfaces."
+          title="No network adapters detected"
+          description="Refresh while running the desktop app to inspect your local Ethernet, Wi-Fi, and USB connections."
         />
       ) : (
-        <div className="overflow-hidden rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)]">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--nf-border)] bg-[var(--nf-surface-muted)] text-xs text-[var(--nf-text-secondary)]">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Adapter</th>
-                <th className="px-4 py-2.5 font-medium">Type</th>
-                <th className="px-4 py-2.5 font-medium">Status</th>
-                <th className="px-4 py-2.5 font-medium">Link Speed</th>
-                <th className="px-4 py-2.5 font-medium">Addresses</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--nf-border-subtle)]">
-              {adapters.map((adapter) => (
-                <tr key={adapter.stable_id}>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-[var(--nf-text)]">
-                      {adapter.friendly_name}
-                    </p>
-                    <p className="text-xs text-[var(--nf-text-muted)]">
-                      {adapter.description} (ifIndex {adapter.interface_index})
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[var(--nf-text-secondary)]">
-                    {adapter.kind}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={adapter.is_up ? "success" : "neutral"}>
-                      {adapter.is_up ? "Up" : "Down"}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 font-mono-data text-xs text-[var(--nf-text-secondary)]">
-                    {formatLinkSpeed(adapter.link_speed_bps)}
-                  </td>
-                  <td className="px-4 py-3 font-mono-data text-xs text-[var(--nf-text-secondary)]">
-                    {adapter.ipv4_addresses.length > 0
-                      ? adapter.ipv4_addresses.join(", ")
-                      : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {adapters.map((adapter) => (
+            <NetworkCard
+              key={adapter.stable_id}
+              name={adapter.friendly_name}
+              description={adapter.description}
+              kind={adapter.kind}
+              isUp={adapter.is_up}
+              linkSpeedBps={adapter.link_speed_bps}
+              addresses={adapter.ipv4_addresses}
+            />
+          ))}
         </div>
       )}
 
-      <section className="rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)] p-5">
+      <section className="rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)] p-5 shadow-[var(--nf-shadow-xs)]">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-[var(--nf-text)]">
-            Wi-Fi Visibility (Read-Only)
+          <h3 className="text-[16px] font-semibold text-[var(--nf-text)]">
+            Wi-Fi networks
           </h3>
           <Badge tone="neutral">
-            {wifi ? `${wifi.interface_count} interface(s)` : "Not queried"}
+            {wifi ? `${wifi.interface_count} adapter(s)` : "Not scanned"}
           </Badge>
         </div>
-        {wifi?.scan_note ? (
-          <p className="mt-2 text-xs text-[var(--nf-text-muted)]">{wifi.scan_note}</p>
-        ) : null}
         {wifi && wifi.networks.length > 0 ? (
-          <ul className="mt-3 divide-y divide-[var(--nf-border-subtle)] text-sm">
+          <ul className="mt-3 divide-y divide-[var(--nf-border-subtle)] text-[14px]">
             {wifi.networks.map((net, i) => (
               <li
                 key={`${net.interface_description}-${net.ssid}-${i}`}
-                className="flex items-center justify-between py-2"
+                className="flex items-center justify-between py-2.5"
               >
                 <span className="font-medium text-[var(--nf-text)]">
-                  {net.ssid || "(Hidden network)"}
+                  {net.ssid || "Hidden network"}
                 </span>
                 <div className="flex items-center gap-2">
                   {net.is_connected ? <Badge tone="success">Connected</Badge> : null}
-                  <span className="font-mono-data text-xs text-[var(--nf-text-secondary)]">
+                  <span className="font-mono-data text-[12px] text-[var(--nf-text-secondary)]">
                     {net.signal_quality_pct}%
                   </span>
                 </div>
@@ -116,8 +90,8 @@ export function NetworksScreen() {
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-xs text-[var(--nf-text-secondary)]">
-            No cached Wi-Fi networks reported. Connect/disconnect controls require explicit consent in Phase 6.2.
+          <p className="mt-2 text-[13px] text-[var(--nf-text-secondary)]">
+            No nearby Wi-Fi networks are currently listed. Switching networks directly inside NexFuse requires explicit confirmation.
           </p>
         )}
       </section>

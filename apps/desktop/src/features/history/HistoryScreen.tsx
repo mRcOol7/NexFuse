@@ -1,10 +1,54 @@
 import { History, RefreshCw } from "lucide-react";
 import { useTransferStore } from "@/stores/transferStore";
+import type { TransferSummaryItem } from "@/types/ipc";
 import { EmptyState } from "@/components/common/EmptyState";
-import { ErrorBanner } from "@/components/feedback/ErrorBanner";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { AlertBanner } from "@/components/feedback/AlertBanner";
+import { Badge, Button, DataTable, type DataTableColumn } from "@/components/ui";
 import { formatTimestamp } from "@/utils/format";
+
+const COLUMNS: readonly DataTableColumn<TransferSummaryItem>[] = [
+  {
+    key: "transfer_id",
+    header: "Transfer",
+    render: (row) => (
+      <span className="font-mono-data text-[13px] font-medium text-[var(--nf-text)]">
+        {row.transfer_id}
+      </span>
+    ),
+  },
+  {
+    key: "peer",
+    header: "Device",
+    render: (row) => (
+      <span className="text-[13px] text-[var(--nf-text-secondary)]">{row.peer_id}</span>
+    ),
+  },
+  {
+    key: "direction",
+    header: "Direction",
+    render: (row) => (
+      <span className="text-[13px] text-[var(--nf-text-secondary)]">{row.direction}</span>
+    ),
+  },
+  {
+    key: "state",
+    header: "Status",
+    render: (row) => (
+      <Badge tone={row.state === "Completed" ? "success" : row.state === "Failed" ? "danger" : "neutral"}>
+        {row.state}
+      </Badge>
+    ),
+  },
+  {
+    key: "updated",
+    header: "Updated",
+    render: (row) => (
+      <span className="text-[13px] text-[var(--nf-text-secondary)]">
+        {formatTimestamp(row.updated_at_ms)}
+      </span>
+    ),
+  },
+];
 
 export function HistoryScreen() {
   const history = useTransferStore((s) => s.history);
@@ -14,9 +58,9 @@ export function HistoryScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-[var(--nf-text-muted)]">
-          Persisted records loaded from the local SQLite transfer journal.
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[13px] text-[var(--nf-text-muted)]">
+          Transfers saved on this device are kept locally and never uploaded.
         </p>
         <Button size="sm" onClick={() => void refresh()} disabled={loading}>
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -24,48 +68,28 @@ export function HistoryScreen() {
         </Button>
       </div>
 
-      {error ? <ErrorBanner error={error} /> : null}
-
-      {history.length === 0 ? (
-        <EmptyState
-          icon={History}
-          title="No transfer history recorded"
-          description="Completed, failed, and cancelled transfers stored in the local NexFuse SQLite journal will appear here automatically."
+      {error ? (
+        <AlertBanner
+          tone="warning"
+          title="Transfer history unavailable"
+          description="Open NexFuse as a desktop app to browse your local transfer history."
+          actionLabel="Retry"
+          onAction={() => void refresh()}
         />
-      ) : (
-        <div className="overflow-hidden rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)]">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-[var(--nf-border)] bg-[var(--nf-surface-muted)] text-xs text-[var(--nf-text-secondary)]">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Transfer ID</th>
-                <th className="px-4 py-2.5 font-medium">Peer</th>
-                <th className="px-4 py-2.5 font-medium">Direction</th>
-                <th className="px-4 py-2.5 font-medium">State</th>
-                <th className="px-4 py-2.5 font-medium">Updated</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--nf-border-subtle)]">
-              {history.map((item) => (
-                <tr key={item.transfer_id}>
-                  <td className="px-4 py-3 font-mono-data text-xs">{item.transfer_id}</td>
-                  <td className="px-4 py-3 text-xs text-[var(--nf-text-secondary)]">
-                    {item.peer_id}
-                  </td>
-                  <td className="px-4 py-3 text-xs">{item.direction}</td>
-                  <td className="px-4 py-3">
-                    <Badge tone={item.state === "Completed" ? "success" : "neutral"}>
-                      {item.state}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[var(--nf-text-secondary)]">
-                    {formatTimestamp(item.updated_at_ms)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      ) : null}
+
+      <DataTable
+        columns={COLUMNS}
+        rows={history}
+        rowKey={(row) => row.transfer_id}
+        empty={
+          <EmptyState
+            icon={History}
+            title="No transfer history yet"
+            description="Completed, failed, and cancelled transfers will appear here once you start transferring files."
+          />
+        }
+      />
     </div>
   );
 }
