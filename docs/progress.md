@@ -4,18 +4,22 @@
 **Last Updated:** 2026-12-20
 
 ## Status Summary
-| Step / Phase | Status | Summary |
-|---|---|---|
-| Step 1 — Refine `NexFuse.md` | **Completed** | Locked confirmed decisions, resolved chunk size (`4 MiB`), DB (`rusqlite`), workspace (7 crates), modes, port (`45870`), added §59 Changelog. |
-| Step 2 — SDLC Documentation | **Completed** | Created complete `docs/` tree (planning, requirements, design, ADRs 001–007, testing, release, maintenance) with Mermaid diagrams. |
-| Step 3 — Phase 0 (Env & Workspace) | **Completed (`6009697`)** | Installed Rust stable (`1.100.1`, `x86_64-pc-windows-msvc`), `rustfmt`, `clippy`, and VS 2022 Build Tools (`MSVC v143` + Win11 SDK `10.0.26100` + CMake). Passed fmt/check/clippy/test/build. |
-| Step 4 — Phase 1 (Single-Path CLI) | **Completed (`efeae0c` + test/doc commit)** | Implemented TCP + pinned `rustls` (`aws-lc-rs`) CLI engine, `4 MiB` bounded streaming chunks, per-chunk & whole-file BLAKE3, storage preflight + `--simulate-available-bytes`, explicit receiver approval, progress/speed/ETA, safe `.nexfuse.part` atomic staging. **19/19 tests passed + 1 GiB independent-process loopback test passed.** |
-| Step 5 — Phase 2–3 PoC Prep | **Planned (Next)** | Dual-path Wi-Fi + Ethernet PoC once a second reachable device & Ethernet link are available. |
+| Milestone | Commit | Status | Summary |
+|---|---|---|---|
+| Baseline (`NexFuse.md` v1.1 + SDLC docs + scaffold) | `e919866` | **Completed** | Preserved intact |
+| Phase 0 — Toolchain & Workspace Gate | `6009697` | **Completed** | Rust `1.100.1` + VS 2022 Build Tools + Win11 SDK `10.0.26100`; fmt/clippy/test/build green |
+| Phase 1 — Single-Path TLS CLI Engine | `efeae0c` | **Completed** | TCP + pinned `rustls` (`aws-lc-rs`), `4 MiB` chunks, BLAKE3, storage preflight, explicit approval |
+| Phase 1 — Loopback Test Evidence | `0125478` | **Completed** | Initial loopback evidence |
+| Step 1 — Phase 1 Hardening & 1 GiB Verification | `7f92324` | **Completed** | Test hooks gated behind `--features test-hooks`, constant-time TLS check, `preserve_for_resume()`, 1 GiB run measured (`12.58`/`13.57 MiB` PeakWS, exit `0`/`0`) |
+| Steps 2–4 — Multipath Protocol, Scheduler & Simulator | `498328e` | **Completed** | `PATH_JOIN`, `ReplayGuard`, `PathHealth`, `ChunkScheduler` (`TailAware`), Scenarios A–G simulator (6/6 pass) |
+| Step 5 — Windows Network Interface Manager | `faea5b0` | **Completed** | `GetAdaptersAddresses`, `IP_UNICAST_IF` / `IPV6_UNICAST_IF`, adapter diffing, `InterfaceMetrics` |
+| Step 6 — Multipath Loopback Integration | `c584599` | **Completed** | 1/2/3/4 concurrent TLS paths, failover, rogue `PATH_JOIN` rejection (3/3 pass) |
+| Step 7 — CLI Extensions & README | `06156db` | **Completed** | `capabilities`, `adapters`, `simulate`, `multipath-receive`, `multipath-send` |
+| Step 8 — Full Verification & Docs | *(this commit)* | **Completed** | 34/34 tests pass (32 default + 2 `test-hooks`), zero clippy warnings, release binary verified |
 
-## Phase 1 Verification Evidence (Loopback `127.0.0.1` Only)
-- `cargo fmt --all -- --check` — **Pass**
-- `cargo clippy --workspace --all-targets -- -D warnings` — **Pass**
-- `cargo test --workspace` — **Pass** (**19 passed, 0 failed**: 4 `nexfuse-core`, 3 `nexfuse-storage`, 12 `nexfuse-transfer` integration tests covering empty, 1 KB, 1 MB, 4 MiB, 10 MB, 100 MB, corrupted chunk, wrong TLS fingerprint, receiver decline, simulated insufficient storage, invalid destination, interrupted transfer)
-- `cargo build --release -p nexfuse-cli` — **Pass**
-- **1 GiB independent-process CLI test (`127.0.0.1:45870`):** **Pass** — `1,073,741,824` bytes transferred in `11.213 s` (`11.784 s` wall incl. startup/pre-hash), exact BLAKE3 match `203afb47652afcd7fc472a9be2a1239831a3da1071904d24ac33dde8cfcc4c4a`, zero leftover `.nexfuse.part` files, temp files cleaned up.
-- **Not yet tested (physical-device / later phases):** Physical LAN transfer, Ethernet + Wi-Fi multipath aggregation, interface binding (`IP_UNICAST_IF`), tail-aware work stealing, durable `rusqlite` crash resume, recursive folder transfer, desktop UI.
+## Remaining Physical-Device Validation (Not Yet Run)
+- Connect Ethernet cable on `Killer E2600` and pair with a second Windows 11 laptop.
+- Measure isolated Wi-Fi-only, Ethernet-only, and combined Wi-Fi + Ethernet transfers (evaluating the **20% experimental target**).
+- Verify OS interface egress counters (e.g., Wireshark / Task Manager / `Get-NetAdapterStatistics`).
+- Implement durable `rusqlite` chunk-receipt journal + crash/reboot recovery tests (Phase 5) before claiming persistent restart recovery.
+- Keep Tauri 2 desktop frontend deferred until physical multipath PoC passes.

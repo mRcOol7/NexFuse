@@ -1,21 +1,34 @@
 # NexFuse — Benchmark Results
 
-**Status:** Phase 1 loopback (`127.0.0.1`) single-path functional runs complete. **No physical two-device multipath benchmarks have been run yet.**  
-**Rule:** Keep loopback/simulated results strictly separated from physical hardware measurements.
+**Status:** Phase 1 hardened loopback (`127.0.0.1`), Phase 2–3 deterministic simulation (A–G), and simulated localhost multipath runs complete. **No physical two-device multipath benchmarks have been run yet.**  
+**Rule:** Keep simulated, loopback, and physical hardware measurements strictly separated.
 
-## 1. Loopback / Single-Machine Functional Runs (Phase 1 — `127.0.0.1:45870`, TLS + BLAKE3)
-*(Single-machine functional verification only — NOT a LAN or multipath benchmark.)*
-
-| Date | Test Type | Dataset | Chunk Size | Elapsed | Goodput | Peak Memory | Hash Verified | Notes |
-|---|---|---|---|---|---|---|---|---|
-| 2026-12-20 | Loopback 2-process (`nexfuse.exe`) | `1.00 GiB` (`1,073,741,824` B) | `4 MiB` | `11.213 s` transfer (`11.784 s` wall incl. startup/pre-hash) | `~91.32 MiB/s` transfer (`102.68 MiB/s` chunk stream; `86.90 MiB/s` wall) | Not captured (handle closed before query) | **Yes** — `203afb47652afcd7fc472a9be2a1239831a3da1071904d24ac33dde8cfcc4c4a` | Pinned SHA-256 TLS (`aws-lc-rs`), atomic rename, zero leftover `.nexfuse.part`, temp files cleaned up |
-| 2026-12-20 | Loopback `cargo test` | Empty, 1 KB, 1 MB, 4 MiB, 10 MB, 100 MB | `4 MiB` | Passed | Functional test | Bounded single `4 MiB` buffer | **Yes** | 12/12 integration tests passed |
-
-## 2. Physical Two-Device Multipath Benchmarks (Phase 3 PoC Target)
-**Experimental Target:** Evaluate whether combined Ethernet + Wi-Fi achieves ≥20% higher goodput than the fastest individual path on identical datasets with TLS enabled. **Status: Not Run** (Ethernet currently disconnected).
-
-| Date | Topology | Mode | Dataset | Run 1 | Run 2 | Run 3 | Median | NIC Egress Verified | Hash Match |
+## 1. Phase 1 Hardened Loopback Run (`127.0.0.1:45870`, Release CLI — No Test Hooks)
+| Date | Dataset | Chunk | Wall Time | Transfer Time | Avg Goodput | Sender PeakWS / CPU | Receiver PeakWS / CPU | Exit Codes | BLAKE3 Match |
 |---|---|---|---|---|---|---|---|---|---|
-| — | Ethernet only | Single | — | — | — | — | — | — | — |
-| — | Wi-Fi only | Single | — | — | — | — | — | — | — |
-| — | Ethernet + Wi-Fi | Smart Auto / Turbo | — | — | — | — | — | — | — |
+| 2026-12-20 | `1.00 GiB` (`1,073,741,824` B) | `4 MiB` | `10.452 s` | `9.707 s` | `97.97 MiB/s` wall (`105.49 MiB/s` transfer) | `12.58 MiB` / `1.547 s` | `13.57 MiB` / `1.672 s` | `0` / `0` | **Yes** — `203afb47...cfcc4c4a` |
+
+Confirmed release CLI omits `--corrupt-chunk` and `--simulate-available-bytes` (`False` / `False`). Zero leftover `.nexfuse.part` files.
+
+## 2. Deterministic Virtual-Clock Scheduler Simulations (NOT Physical Benchmarks)
+| Scenario | Policy | Completion | Chunks Per Path | Unique Bytes |
+|---|---|---|---|---|
+| A — Fixed 8/4 (`12 MB`, Eth `8` / Hot `1`) | `Fifo` | `4.000 s` | Eth `8`, Hot `4` | `12,582,912 B` |
+| A — Ethernet only (`12 MB`, Eth `8`) | `Fifo` | `1.500 s` | Eth `12` | `12,582,912 B` |
+| A — Naive pull (`12 MB`, Eth `8` / Hot `1`) | `NaivePull` | `2.000 s` | Eth `10`, Hot `2` | `12,582,912 B` |
+| A — Tail-aware (`12 MB`, Eth `8` / Hot `1`) | `TailAware` | **`1.375 s`** | Eth `11`, Hot `1` | `12,582,912 B` |
+| B — 3 paths (`12 MB`, Eth `7` / Wi-Fi `3` / Hot `2`) | `TailAware` | **`1.001 s`** | Eth `7`, Wi-Fi `3`, Hot `2` | `12,582,912 B` |
+
+*(Rounding note: 7 chunks at `1/7 s ≈ 143 ms` yields `1.001 s` in integer-ms virtual clock.)*
+
+## 3. Simulated Localhost Multipath (`127.0.0.1:45870`, `100.00 MiB`, `4 MiB` Chunks)
+*Multiple localhost sockets share the same loopback stack, CPU, and SSD — these do NOT demonstrate physical bandwidth aggregation.*
+
+| Paths | Elapsed | Chunks Distribution | Duplicates Ignored | Receiver Exit | BLAKE3 Match |
+|---|---|---|---|---|---|
+| 1 | `0.237 s` | `path-0`: 25 | `0` | `0` | **Yes** — `ea117598...07424e732` |
+| 2 | `0.243 s` | `path-0`: 16, `path-1`: 9 | `0` | `0` | **Yes** — `ea117598...07424e732` |
+| 4 | `0.279 s` | `p0`: 3, `p1`: 4, `p2`: 3, `p3`: 15 | `0` | `0` | **Yes** — `ea117598...07424e732` |
+
+## 4. Physical Two-Device Multipath Benchmarks (Phase 3b — Pending Hardware)
+**Experimental Target:** ≥20% goodput improvement over fastest single path on identical datasets with TLS enabled. **Status: Not Run** (Ethernet currently disconnected; second laptop unavailable).
