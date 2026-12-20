@@ -39,5 +39,19 @@ Confirmed release CLI omits `--corrupt-chunk` and `--simulate-available-bytes` (
 - `dup_ignored = 0`, exact BLAKE3 match `203afb47652afcd7fc472a9be2a1239831a3da1071904d24ac33dde8cfcc4c4a`
 - *Still simulated localhost — NOT proof of physical multi-NIC bandwidth aggregation.*
 
+### 3.2 3-Trial Release CLI Comparison (`256.00 MiB`, `4 MiB` Chunks — Simulated Localhost)
+| Mode | Min Wall | Median Wall | Max Wall | Median Goodput | Sender PeakWS | Receiver PeakWS |
+|---|---:|---:|---:|---:|---:|---:|
+| `single` | `0.864 s` | `0.948 s` | `3.264 s` | `270.0 MiB/s` | `12.89 MiB` | `13.86 MiB` |
+| `mp1` (`--path-map`) | `0.862 s` | `0.862 s` | `0.903 s` | `297.0 MiB/s` | `13.14 MiB` | `13.05 MiB` |
+| `mp2` (`2x --path-map`) | `0.762 s` | **`0.763 s`** | `0.811 s` | **`335.5 MiB/s`** | `17.26 MiB` | `17.15 MiB` |
+| `mp4` (`4x --path-map`) | `0.668 s` | `0.949 s` | `4.183 s` | `269.8 MiB/s` | `25.75 MiB` | `25.71 MiB` |
+
+*`mp4` exhibited occasional loopback contention spikes (`4.183 s` max) due to 4 TLS streams sharing one OS loopback stack and disk. Memory scaled predictably by ~`4 MiB` per active worker buffer.*
+
+### 3.3 Recursive Folder Scan & SQLite Journal (`nexfuse.exe scan`)
+- Dataset: `1,000` small ASCII files + `2` Unicode files (Gujarati `ગુજ.txt` + Hindi `हिन.txt`) + `100` empty dirs (`1,102` total entries).
+- Scan time: **`205 ms`**, errors: **`0`**, SQLite journal size: **`180 KiB`**.
+
 ## 4. Physical Two-Device Multipath Benchmarks (Phase 3b — Pending Hardware)
 **Experimental Target:** ≥20% goodput improvement over fastest single path on identical datasets with TLS enabled. **Status: Not Run** (Ethernet currently disconnected; second laptop unavailable).

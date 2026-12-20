@@ -48,7 +48,15 @@ cargo build --release -p nexfuse-cli
 
 # Multipath PATH_JOIN TLS receive / send (localhost sockets are simulated, not physical bonding)
 .\target\release\nexfuse.exe multipath-receive --dest D:\Received --bind 127.0.0.1 --port 45870
-.\target\release\nexfuse.exe multipath-send --file .\sample.bin --to 127.0.0.1 --port 45870 --fingerprint <SHA256> --paths 4
+.\target\release\nexfuse.exe multipath-send --file .\sample.bin --to 127.0.0.1 --port 45870 --fingerprint <SHA256> --path-map WIFI_SRC_IP%WIFI_IDX=WIFI_DST_IP:45870 --path-map ETH_SRC_IP%ETH_IDX=ETH_DST_IP:45870
+
+# Recursive folder scan & SQLite transfer lifecycle CLI
+.\target\release\nexfuse.exe scan --dir .\my-folder --journal .\nexfuse_journal.db --transfer-id tx-1
+.\target\release\nexfuse.exe transfers --journal .\nexfuse_journal.db list
+.\target\release\nexfuse.exe transfers --journal .\nexfuse_journal.db show --id tx-1
+.\target\release\nexfuse.exe transfers --journal .\nexfuse_journal.db pause --id tx-1
+.\target\release\nexfuse.exe transfers --journal .\nexfuse_journal.db cancel --id tx-1
+.\target\release\nexfuse.exe transfers --journal .\nexfuse_journal.db history
 ```
 
 ## Current Status
