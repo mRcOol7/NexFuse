@@ -115,6 +115,8 @@ async fn multipath_single_two_three_four_paths() {
         let paths: Vec<_> = (0..count)
             .map(|i| MultipathWorkerSpec {
                 path_id: format!("loop-{i}"),
+                bind_ip: Some("127.0.0.1".parse().unwrap()),
+                interface_index: None,
                 throttle_bps: None,
                 latency_ms: 0,
                 fail_after_chunks: None,
@@ -132,12 +134,16 @@ async fn multipath_throttled_unequal_paths_and_failover() {
     let paths = vec![
         MultipathWorkerSpec {
             path_id: "fast-sim".into(),
+            bind_ip: Some("127.0.0.1".parse().unwrap()),
+            interface_index: None,
             throttle_bps: Some(16.0 * mb as f64),
             latency_ms: 0,
             fail_after_chunks: Some(2), // simulate mid-transfer drop!
         },
         MultipathWorkerSpec {
             path_id: "backup-sim".into(),
+            bind_ip: Some("127.0.0.1".parse().unwrap()),
+            interface_index: None,
             throttle_bps: Some(12.0 * mb as f64),
             latency_ms: 5,
             fail_after_chunks: None,

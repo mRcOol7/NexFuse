@@ -59,6 +59,9 @@ pub fn diff_adapters(
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InterfaceMetrics {
     pub path_id: String,
+    pub local_addr: Option<String>,
+    pub remote_addr: Option<String>,
+    pub interface_index: Option<u32>,
     pub bytes_transferred: u64,
     pub chunks_completed: u64,
     pub failures: u64,

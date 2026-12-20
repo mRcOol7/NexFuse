@@ -9,7 +9,7 @@ use nexfuse_core::{
     blake3_hex, chunk_count, read_json_frame, write_json_frame, ChunkHeader, ControlMessage,
     NexFuseError, DEFAULT_CHUNK_SIZE, PROTOCOL_VERSION,
 };
-use nexfuse_network::InterfaceMetrics;
+use nexfuse_network::{create_bound_tcp_socket, InterfaceMetrics};
 use nexfuse_storage::{
     available_space_bytes, check_capacity, ensure_destination_dir, hash_file_streaming,
     validate_relative_path, StagingFile,
@@ -19,7 +19,7 @@ use rustls::pki_types::ServerName;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -56,6 +56,10 @@ pub struct MultipathReceiveReport {
 #[derive(Debug, Clone)]
 pub struct MultipathWorkerSpec {
     pub path_id: String,
+    /// Optional explicit source IP to bind (IPv4 or IPv6). Never silently falls back on error.
+    pub bind_ip: Option<IpAddr>,
+    /// Optional explicit OS interface index for `IP_UNICAST_IF` / `IPV6_UNICAST_IF`.
+    pub interface_index: Option<u32>,
     /// Optional application-level test throttle (bytes/sec). `None` = unthrottled.
     pub throttle_bps: Option<f64>,
     /// Optional artificial latency per chunk (ms) for simulated tests.
@@ -512,13 +516,27 @@ pub async fn send_multipath(
             let w_start = Instant::now();
             let mut metrics = InterfaceMetrics {
                 path_id: spec.path_id.clone(),
+                interface_index: spec.interface_index,
                 ..Default::default()
             };
-            let Ok(tcp) = TcpStream::connect(target).await else {
+            // Strict explicit binding: NEVER silently fall back to default route if binding fails.
+            let tcp_res = match spec.bind_ip {
+                Some(local_ip) => match create_bound_tcp_socket(local_ip, spec.interface_index) {
+                    Ok(std_sock) => {
+                        let sock = tokio::net::TcpSocket::from_std_stream(std_sock.into());
+                        sock.connect(target).await
+                    }
+                    Err(e) => Err(std::io::Error::other(e.to_string())),
+                },
+                None => TcpStream::connect(target).await,
+            };
+            let Ok(tcp) = tcp_res else {
                 sched_c.lock().await.disconnect_path(&spec.path_id);
                 metrics.failures += 1;
                 return metrics;
             };
+            metrics.local_addr = tcp.local_addr().ok().map(|a| a.to_string());
+            metrics.remote_addr = tcp.peer_addr().ok().map(|a| a.to_string());
             let Ok(mut stream) = connector_c.connect(sname_c, tcp).await else {
                 sched_c.lock().await.disconnect_path(&spec.path_id);
                 metrics.failures += 1;

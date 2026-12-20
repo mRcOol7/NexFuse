@@ -98,6 +98,9 @@ enum Commands {
         fingerprint: String,
         #[arg(long, default_value_t = 2)]
         paths: usize,
+        /// Explicit source binding(s) in the form `IP` or `IP%IFINDEX` (repeatable, no fallback).
+        #[arg(long = "bind-path")]
+        bind_paths: Vec<String>,
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
     },
@@ -406,6 +409,7 @@ async fn main() {
             port,
             fingerprint,
             paths,
+            bind_paths,
             chunk_size,
         } => {
             let target_addr = match parse_target(&to, port) {
@@ -415,14 +419,52 @@ async fn main() {
                     std::process::exit(1);
                 }
             };
-            let specs: Vec<MultipathWorkerSpec> = (0..paths.max(1))
-                .map(|i| MultipathWorkerSpec {
-                    path_id: format!("path-{i}"),
-                    throttle_bps: None,
-                    latency_ms: 0,
-                    fail_after_chunks: None,
-                })
-                .collect();
+            let specs: Vec<MultipathWorkerSpec> = if bind_paths.is_empty() {
+                (0..paths.max(1))
+                    .map(|i| MultipathWorkerSpec {
+                        path_id: format!("path-{i}"),
+                        bind_ip: None,
+                        interface_index: None,
+                        throttle_bps: None,
+                        latency_ms: 0,
+                        fail_after_chunks: None,
+                    })
+                    .collect()
+            } else {
+                let mut parsed = Vec::with_capacity(bind_paths.len());
+                for (i, raw) in bind_paths.iter().enumerate() {
+                    let mut parts = raw.split('%');
+                    let ip_str = parts.next().unwrap_or(raw);
+                    let bind_ip: std::net::IpAddr = match ip_str.parse() {
+                        Ok(ip) => ip,
+                        Err(e) => {
+                            eprintln!("Error: invalid --bind-path IP '{raw}': {e}");
+                            std::process::exit(1);
+                        }
+                    };
+                    let interface_index = match parts.next() {
+                        Some(idx_s) => match idx_s.parse::<u32>() {
+                            Ok(v) => Some(v),
+                            Err(e) => {
+                                eprintln!(
+                                    "Error: invalid --bind-path interface index '{raw}': {e}"
+                                );
+                                std::process::exit(1);
+                            }
+                        },
+                        None => None,
+                    };
+                    parsed.push(MultipathWorkerSpec {
+                        path_id: format!("bound-{i}-{ip_str}"),
+                        bind_ip: Some(bind_ip),
+                        interface_index,
+                        throttle_bps: None,
+                        latency_ms: 0,
+                        fail_after_chunks: None,
+                    });
+                }
+                parsed
+            };
             let opts = MultipathSendOptions {
                 target_addr,
                 server_name: target_addr.ip().to_string(),
@@ -444,8 +486,10 @@ async fn main() {
                     );
                     for m in r.per_path {
                         println!(
-                            "  path={} chunks={} bytes={} failures={} elapsed={}ms",
+                            "  path={} local={} remote={} chunks={} bytes={} failures={} elapsed={}ms",
                             m.path_id,
+                            m.local_addr.as_deref().unwrap_or("-"),
+                            m.remote_addr.as_deref().unwrap_or("-"),
                             m.chunks_completed,
                             m.bytes_transferred,
                             m.failures,
