@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="NexFuse logo">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#ffffff" stroke="#d5dde7" stroke-width="2"/>
+  <path d="M16 20 C24 20, 26 32, 34 32 L48 32" fill="none" stroke="#0891b2" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M16 32 L48 32" fill="none" stroke="#0b63e5" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M16 44 C24 44, 26 32, 34 32 L48 32" fill="none" stroke="#2563eb" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M41 25 L48 32 L41 39" fill="none" stroke="#0c1b33" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="16" cy="20" r="3" fill="#0891b2"/>
+  <circle cx="16" cy="32" r="3" fill="#0b63e5"/>
+  <circle cx="16" cy="44" r="3" fill="#2563eb"/>
+</svg>

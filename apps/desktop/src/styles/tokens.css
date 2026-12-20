@@ -1,8 +1,8 @@
 :root {
   /* Layout dimensions */
-  --nf-sidebar-width: 232px;
-  --nf-sidebar-collapsed-width: 64px;
-  --nf-header-height: 56px;
+  --nf-sidebar-width: 244px;
+  --nf-sidebar-collapsed-width: 68px;
+  --nf-header-height: 68px;
 
   /* Spacing scale */
   --nf-space-1: 0.25rem;
@@ -15,77 +15,104 @@
 
   /* Border radius */
   --nf-radius-sm: 6px;
-  --nf-radius-md: 8px;
-  --nf-radius-lg: 12px;
+  --nf-radius-md: 10px;
+  --nf-radius-lg: 14px;
+  --nf-radius-full: 9999px;
 
-  /* Motion durations */
-  --nf-duration-fast: 120ms;
-  --nf-duration-normal: 180ms;
+  /* Motion durations (150-250ms refined transitions) */
+  --nf-duration-fast: 150ms;
+  --nf-duration-normal: 200ms;
+  --nf-duration-slow: 240ms;
+  --nf-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  /* Typography */
-  --nf-font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  /* Typography — local Windows 11 Segoe UI Variable / Segoe UI */
+  --nf-font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --nf-font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   --nf-font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  /* Type scale */
+  --nf-text-page: 1.5rem;      /* 24px */
+  --nf-text-section: 1.0625rem; /* 17px */
+  --nf-text-body: 0.875rem;    /* 14px */
+  --nf-text-secondary: 0.8125rem; /* 13px */
+  --nf-text-caption: 0.75rem;  /* 12px */
 }
 
-/* Light Theme (default) */
+/* Light Theme — clean neutral slate with deep navy, electric blue, cyan */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --nf-bg: #f6f8fa;
+  --nf-bg: #f3f6fa;
   --nf-surface: #ffffff;
-  --nf-surface-muted: #eef2f6;
-  --nf-surface-hover: #e5ebf1;
-  --nf-border: #d8e0e8;
-  --nf-border-subtle: #e7edf2;
+  --nf-surface-elevated: #ffffff;
+  --nf-surface-muted: #edf2f7;
+  --nf-surface-hover: #e4ebf3;
+  --nf-surface-active: #dce7f5;
 
-  --nf-text: #0f172a;
-  --nf-text-secondary: #475569;
-  --nf-text-muted: #64748b;
+  --nf-border: #d5dde7;
+  --nf-border-subtle: #e5ebf2;
+  --nf-border-strong: #b8c5d6;
 
-  --nf-accent: #0284c7;
-  --nf-accent-hover: #0369a1;
-  --nf-accent-soft: #e0f2fe;
-  --nf-accent-text: #075985;
+  --nf-text: #0b1628;
+  --nf-text-secondary: #3b4b63;
+  --nf-text-muted: #5d6f89;
 
-  --nf-success: #059669;
-  --nf-success-soft: #d1fae5;
-  --nf-warning: #d97706;
+  --nf-navy: #0c1b33;
+  --nf-accent: #0b63e5;
+  --nf-accent-hover: #0952c0;
+  --nf-accent-cyan: #0891b2;
+  --nf-accent-soft: #e6f0ff;
+  --nf-accent-text: #0848a8;
+
+  --nf-success: #047857;
+  --nf-success-soft: #dcfce7;
+  --nf-warning: #b45309;
   --nf-warning-soft: #fef3c7;
-  --nf-danger: #dc2626;
+  --nf-danger: #b91c1c;
+  --nf-danger-hover: #991b1b;
   --nf-danger-soft: #fee2e2;
 
-  --nf-focus-ring: #0284c7;
-  --nf-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --nf-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --nf-focus-ring: #0b63e5;
+  --nf-shadow-xs: 0 1px 2px rgba(11, 22, 40, 0.04);
+  --nf-shadow-sm: 0 2px 6px rgba(11, 22, 40, 0.06);
+  --nf-shadow-md: 0 8px 24px rgba(11, 22, 40, 0.1);
 }
 
-/* Dark Theme */
+/* Dark Theme — rich deep navy with electric blue & cyan highlights */
 [data-theme="dark"] {
   color-scheme: dark;
-  --nf-bg: #0b111a;
-  --nf-surface: #111a27;
-  --nf-surface-muted: #172233;
-  --nf-surface-hover: #1e2c42;
-  --nf-border: #253449;
-  --nf-border-subtle: #1b2738;
+  --nf-bg: #080f1c;
+  --nf-surface: #0f192b;
+  --nf-surface-elevated: #14223a;
+  --nf-surface-muted: #16243b;
+  --nf-surface-hover: #1c2e4b;
+  --nf-surface-active: #1a3357;
 
-  --nf-text: #e6edf5;
-  --nf-text-secondary: #a8b6c8;
-  --nf-text-muted: #7f91a8;
+  --nf-border: #233552;
+  --nf-border-subtle: #182740;
+  --nf-border-strong: #324a70;
 
-  --nf-accent: #38bdf8;
-  --nf-accent-hover: #7dd3fc;
-  --nf-accent-soft: rgba(56, 189, 248, 0.14);
-  --nf-accent-text: #7dd3fc;
+  --nf-text: #ecf2f9;
+  --nf-text-secondary: #aec0d6;
+  --nf-text-muted: #8297b2;
+
+  --nf-navy: #081221;
+  --nf-accent: #3b82f6;
+  --nf-accent-hover: #60a5fa;
+  --nf-accent-cyan: #22d3ee;
+  --nf-accent-soft: rgba(59, 130, 246, 0.16);
+  --nf-accent-text: #7cc4fa;
 
   --nf-success: #34d399;
   --nf-success-soft: rgba(52, 211, 153, 0.14);
   --nf-warning: #fbbf24;
   --nf-warning-soft: rgba(251, 191, 36, 0.14);
   --nf-danger: #f87171;
-  --nf-danger-soft: rgba(248, 113, 113, 0.14);
+  --nf-danger-hover: #ef4444;
+  --nf-danger-soft: rgba(248, 113, 113, 0.15);
 
   --nf-focus-ring: #38bdf8;
-  --nf-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --nf-shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+  --nf-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --nf-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.42);
+  --nf-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.55);
 }

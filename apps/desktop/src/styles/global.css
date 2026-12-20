@@ -17,8 +17,17 @@
     background-color: var(--nf-bg);
     color: var(--nf-text);
     font-family: var(--nf-font-sans);
+    font-size: var(--nf-text-body);
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--nf-font-display);
+    letter-spacing: -0.015em;
   }
 
   :focus-visible {
@@ -29,5 +38,57 @@
   .font-mono-data {
     font-family: var(--nf-font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle Windows 11-style scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--nf-border-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--nf-text-muted);
+    background-clip: content-box;
+  }
+}
+
+@keyframes nf-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.nf-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--nf-surface-muted) 25%,
+    var(--nf-surface-hover) 50%,
+    var(--nf-surface-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: nf-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .nf-skeleton {
+    animation: none;
   }
 }
