@@ -1,5 +1,7 @@
 //! Shared NexFuse domain types, confirmed defaults, errors, protocol envelopes, and helpers.
 
+pub mod session;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -79,14 +81,57 @@ pub enum ControlMessage {
     },
     Accept {
         transfer_id: String,
+        #[serde(default)]
+        session_id: Option<String>,
+        #[serde(default)]
+        session_token: Option<String>,
     },
     Reject {
+        transfer_id: String,
+        reason: String,
+    },
+    /// Authenticates an additional TCP/TLS connection into an approved transfer session.
+    PathJoin {
+        transfer_id: String,
+        session_id: String,
+        path_id: String,
+        session_token: String,
+        nonce: String,
+        timestamp_ms: u64,
+    },
+    PathJoined {
+        transfer_id: String,
+        session_id: String,
+        path_id: String,
+    },
+    Heartbeat {
+        session_id: String,
+        path_id: String,
+        seq: u64,
+        timestamp_ms: u64,
+    },
+    HeartbeatAck {
+        session_id: String,
+        path_id: String,
+        seq: u64,
+        timestamp_ms: u64,
+    },
+    Goodbye {
+        session_id: String,
+        path_id: String,
+        reason: String,
+    },
+    Cancel {
         transfer_id: String,
         reason: String,
     },
     Ack {
         transfer_id: String,
         chunk_index: u64,
+        #[serde(default)]
+        lease_generation: u64,
+        #[serde(default)]
+        duplicate: bool,
     },
     Complete {
         transfer_id: String,
@@ -107,6 +152,10 @@ pub struct ChunkHeader {
     pub offset: u64,
     pub length: usize,
     pub blake3_hex: String,
+    #[serde(default)]
+    pub path_id: Option<String>,
+    #[serde(default)]
+    pub lease_generation: u64,
 }
 
 /// Writes a bounded length-prefixed JSON message.

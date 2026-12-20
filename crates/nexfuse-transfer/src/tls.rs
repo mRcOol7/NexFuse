@@ -1,6 +1,6 @@
 //! Authenticated TLS helpers using `rustls` and SHA-256 certificate fingerprint pinning.
 
-use nexfuse_core::{hex_encode, NexFuseError};
+use nexfuse_core::{hex_encode, session::constant_time_eq, NexFuseError};
 use rcgen::generate_simple_self_signed;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{
@@ -92,8 +92,7 @@ impl ServerCertVerifier for PinnedFingerprintVerifier {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, RustlsError> {
         let actual = cert_fingerprint_sha256(end_entity.as_ref());
-        let eq = constant_time_eq_bytes(actual.as_bytes(), self.expected_sha256.as_bytes());
-        if eq {
+        if constant_time_eq(actual.as_bytes(), self.expected_sha256.as_bytes()) {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(RustlsError::General(format!(
@@ -136,16 +135,4 @@ impl ServerCertVerifier for PinnedFingerprintVerifier {
             .signature_verification_algorithms
             .supported_schemes()
     }
-}
-
-/// Constant-time equality comparison for fixed-length digest strings.
-fn constant_time_eq_bytes(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }

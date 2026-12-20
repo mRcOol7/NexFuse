@@ -1,5 +1,7 @@
-//! Chunking, small-file batching, FIFO baseline scheduler, adaptive DRR, and work stealing.
-//! Multipath dispatch and tail-aware scheduling are implemented in Phases 3–4.
+//! Chunking, small-file batching, FIFO baseline scheduler, tail-aware work stealing, and simulator.
+
+pub mod scheduler;
+pub mod simulator;
 
 pub use nexfuse_core::{
     DEFAULT_CHUNK_SIZE, GLOBAL_PAYLOAD_BUFFER_BUDGET, INITIAL_IN_FLIGHT_PER_PATH,

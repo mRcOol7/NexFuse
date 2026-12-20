@@ -263,6 +263,8 @@ where
         &mut stream,
         &ControlMessage::Accept {
             transfer_id: transfer_id.clone(),
+            session_id: None,
+            session_token: None,
         },
     )
     .await?;
@@ -316,6 +318,8 @@ where
             &ControlMessage::Ack {
                 transfer_id: transfer_id.clone(),
                 chunk_index: idx,
+                lease_generation: 0,
+                duplicate: false,
             },
         )
         .await?;
@@ -474,6 +478,8 @@ where
             offset,
             length: to_read,
             blake3_hex: chunk_hash,
+            path_id: Some("single-path".into()),
+            lease_generation: 0,
         };
         write_json_frame(&mut stream, &header).await?;
         stream.write_all(slice).await?;
