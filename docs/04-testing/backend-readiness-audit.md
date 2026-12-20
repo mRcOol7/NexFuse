@@ -8,16 +8,16 @@
 |---|---|---|---|---|---|
 | 1 | Single-path transfer | FR-02, FR-03, NFR-01 | **PASS** | `single_path.rs` | `tests/single_path.rs` (12/12 w/ `test-hooks`), 1 GiB CLI |
 | 2 | Multipath transfer (single file) | FR-04, WS-01–05 | **PASS** | `multipath.rs` | `tests/multipath.rs` (3/3), `5.00 GiB` `2x --path-map` (`640`/`640` chunks, `17.43`/`18.03 MiB` RAM) |
-| 3 | Recursive folder transfer (multipath) | FR-03, FS-G1 | **PASS** | `folder.rs` | `tests/folder.rs` (2 paths + `16 MiB` nested + Gujarati/Hindi + 50-level) + `10,000`-file CLI (`20`/`20` batches, `810 files/s`) |
+| 3 | Recursive folder transfer (multipath) | FR-03, FS-G1 | **PASS** | `folder.rs` | `tests/folder.rs` (2 paths + `16 MiB` nested + Gujarati/Hindi + 50-level) + **`100,000`-file CLI** (`100×1,000`, `79.286 s`, `969 files/s`, **`196`/`195` DRR batches**, `20.02`/`14.09 MiB` RAM) |
 | 4 | Streaming manifests | FR-03 | **PASS** | `manifest.rs` | Disk-backed `walkdir` scan + 1,000/page pagination |
 | 5 | Small-file batching | FS-G3 | **PASS** | `manifest.rs`, `folder.rs` | `SmallFileBatch` live on wire (`40` batches for `10,000` files) |
 | 6 | Byte-based DRR scheduling | §50 | **PASS** | `scheduler.rs`, `folder.rs` | `DrrWorkQueue` live in `folder.rs` (`20`/`20` balanced) |
 | 7 | Tail-aware scheduling | WS-01–05 | **PASS** | `scheduler.rs`, `multipath.rs` | Scenarios A (`1.375s`) & B (`1.001s`) exact |
 | 8 | Dynamic work reassignment | FR-05, WS-04 | **PASS** | `scheduler.rs`, `multipath.rs` | Simulated failover verified; physical unplug pending |
-| 9 | Persistent recovery (`rusqlite`) | FR-06, ST-07 | **PASS** | `journal.rs`, `multipath.rs` | Live dual-PID `Stop-Process -Force` 2 GiB kill + `--resume` (`201/512` reused, `0` dup, BLAKE3 verified) + `10/50/90/99%` reopen tests |
+| 9 | Persistent recovery (`rusqlite`) | FR-06, ST-07 | **PASS** | `journal.rs`, `multipath.rs` | **12/12 live `Stop-Process -Force` matrix passed** (`10/50/90/99% × Sender/Receiver/Both`, `0` dup, BLAKE3 verified; JSON/CSV saved) |
 | 10 | Live pause/resume/cancel/retry/verify | §52 | **PASS** | `multipath.rs`, `main.rs` | `transfers list/show/pause/cancel/retry/verify/history` wired to live DB polling |
 | 11 | Storage preflight | ST-01–04 | **PASS** | `nexfuse-storage/src/lib.rs` | `capacity_check_enforces_margin`, `rejects_insufficient_storage_simulation` |
-| 12 | Disk-full recovery | ST-06 | **PARTIAL** | `multipath.rs` | Write error transitions to `Paused` & logs `STORAGE_WRITE_FAILED`; controlled mid-transfer ENOSPC harness pending |
+| 12 | Disk-full recovery | ST-06 | **PASS** | `multipath.rs`, `tests/enospc_recovery.rs` | 5-stage deterministic ENOSPC fault injection (`test-hooks`) passed (`ChunkWrite`, `FileFlush`, `JournalCommit`, `FinalPublish`, `FolderBatch`) |
 | 13 | External-drive recovery | ST-07 | **PASS** | `volume.rs`, `journal.rs` | Real Windows `GetVolumeInformationW` serial check detects swapped drives on same letter |
 | 14 | TLS authentication | FR-02, NFR-07 | **PASS** | `tls.rs` | `rustls` (`aws-lc-rs`) + constant-time SHA-256 pinning |
 | 15 | DPAPI private key protection | NM-09, DP-02 | **PASS** | `identity.rs` | `CryptProtectData`/`UnprotectData`, fail-closed, legacy migration |
@@ -33,11 +33,12 @@
 | 25 | File & directory integrity verification | NFR-01 | **PASS** | `nexfuse-storage`, `folder.rs`, `multipath.rs` | Per-chunk & whole-file BLAKE3 verified end-to-end |
 
 ## Exact Reconciled Totals (Sum = 25)
-- **PASS:** `22` (`#1–#11, #13–#22, #25`)
-- **PARTIAL:** `2` (`#12` disk-full ENOSPC harness, `#23` Wi-Fi connect/disconnect pending consent UI)
+- **PASS:** `23` (`#1–#22, #25`)
+- **PARTIAL:** `1` (`#23` Wi-Fi connect/disconnect pending consent UI)
 - **BLOCKED (physical hardware):** `1` (`#24` physical Wi-Fi + Ethernet failover / 20% target)
-- **Total:** `22 + 2 + 1 = 25` ✅
+- **Total:** `23 + 1 + 1 = 25` ✅
 
-## Honestly Deferred Extended Stress Tests
-- Full 12-scenario automated live PID-kill loop (`10%/50%/90%/99% × sender/receiver/both`) — 1 live dual-PID kill-and-resume (`2.00 GiB`, `201/512` reused) and 4 journal-reopen resume percentages (`10/50/90/99%`) passed; remaining 11 live PID-kill permutations remain **NOT RUN**.
-- `100,000`-file actual wire transfer — `10,000`-file multipath folder transfer passed (`8.737 s`, `810 files/s`); `100,000` files remains **NOT RUN**.
+## Extended Stress Status
+- **12/12 live PID-kill matrix:** **COMPLETED** (`docs/04-testing/recovery-matrix-results.json` & `.csv`).
+- **`100,000`-file multipath wire transfer:** **COMPLETED** (`100,000` files, `100` dirs, `979,000 B`, `391` batches, `196`/`195` split, `79.286 s` transfer, `103.16 s` wall = `969 files/s`, `20.02`/`14.09 MiB` PeakWS, `tx=19.99 MiB` / `rx=35.74 MiB`, `ExitCodes 0/0`).
+- **5-stage ENOSPC fault injection:** **COMPLETED** (`tests/enospc_recovery.rs`, `--features test-hooks`).
