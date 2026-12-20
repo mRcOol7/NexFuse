@@ -60,6 +60,9 @@ pub struct MultipathWorkerSpec {
     pub bind_ip: Option<IpAddr>,
     /// Optional explicit OS interface index for `IP_UNICAST_IF` / `IPV6_UNICAST_IF`.
     pub interface_index: Option<u32>,
+    /// Optional per-path destination endpoint (e.g. Wi-Fi `192.168.1.36:45870`, Eth `192.168.10.2:45870`).
+    /// Falls back to `MultipathSendOptions::target_addr` when `None`.
+    pub target_addr: Option<SocketAddr>,
     /// Optional application-level test throttle (bytes/sec). `None` = unthrottled.
     pub throttle_bps: Option<f64>,
     /// Optional artificial latency per chunk (ms) for simulated tests.
@@ -505,7 +508,8 @@ pub async fn send_multipath(
     for spec in opts.paths {
         let connector_c = connector.clone();
         let sname_c = server_name.clone();
-        let target = opts.target_addr;
+        let default_target = opts.target_addr;
+        let target = spec.target_addr.unwrap_or(default_target);
         let tid = transfer_id.clone();
         let sid = session_id.clone();
         let tok = session_token.clone();
@@ -537,7 +541,13 @@ pub async fn send_multipath(
             };
             metrics.local_addr = tcp.local_addr().ok().map(|a| a.to_string());
             metrics.remote_addr = tcp.peer_addr().ok().map(|a| a.to_string());
-            let Ok(mut stream) = connector_c.connect(sname_c, tcp).await else {
+            let server_name_for_path = if let Some(per_path_dst) = spec.target_addr {
+                ServerName::try_from(per_path_dst.ip().to_string())
+                    .unwrap_or_else(|_| sname_c.clone())
+            } else {
+                sname_c.clone()
+            };
+            let Ok(mut stream) = connector_c.connect(server_name_for_path, tcp).await else {
                 sched_c.lock().await.disconnect_path(&spec.path_id);
                 metrics.failures += 1;
                 return metrics;

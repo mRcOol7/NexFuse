@@ -5,6 +5,8 @@ use nexfuse_core::{
     format_bytes, DEFAULT_CHUNK_SIZE, DEFAULT_PORT, DEFAULT_STORAGE_SAFETY_MARGIN, PROTOCOL_VERSION,
 };
 use nexfuse_network::{current_platform, enumerate_adapters};
+use nexfuse_storage::journal::{TransferJournal, TransferLifecycleState};
+use nexfuse_storage::manifest::scan_tree_into_journal;
 use nexfuse_transfer::multipath::{
     receive_multipath, send_multipath, MultipathReceiveOptions, MultipathSendOptions,
     MultipathWorkerSpec,
@@ -101,9 +103,56 @@ enum Commands {
         /// Explicit source binding(s) in the form `IP` or `IP%IFINDEX` (repeatable, no fallback).
         #[arg(long = "bind-path")]
         bind_paths: Vec<String>,
+        /// Explicit per-path endpoint mapping `SRC_IP[%IFINDEX]=DST_IP[:PORT]` (repeatable).
+        #[arg(long = "path-map")]
+        path_maps: Vec<String>,
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
     },
+    /// Manage persisted SQLite transfer records (`list`, `show`, `pause`, `cancel`, `history`).
+    Transfers {
+        #[arg(long, default_value = "nexfuse_journal.db")]
+        journal: PathBuf,
+        #[command(subcommand)]
+        action: TransferAction,
+    },
+    /// Scan a folder recursively into a SQLite manifest index (empty dirs, zero-byte, Unicode).
+    Scan {
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long, default_value = "nexfuse_journal.db")]
+        journal: PathBuf,
+        #[arg(long, default_value = "scan-preview")]
+        transfer_id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum TransferAction {
+    /// List transfers (optionally filtered by lifecycle state).
+    List {
+        #[arg(long)]
+        state: Option<String>,
+    },
+    /// Show details and durable chunk progress for a transfer.
+    Show {
+        #[arg(long)]
+        id: String,
+    },
+    /// Transition an active transfer to Paused.
+    Pause {
+        #[arg(long)]
+        id: String,
+    },
+    /// Cancel a transfer (optionally deleting only app-owned journal metadata).
+    Cancel {
+        #[arg(long)]
+        id: String,
+        #[arg(long, default_value_t = false)]
+        delete_metadata: bool,
+    },
+    /// Show completed/cancelled/failed transfer history.
+    History,
 }
 
 fn print_progress(label: &str, p: &ProgressUpdate) {
@@ -410,6 +459,7 @@ async fn main() {
             fingerprint,
             paths,
             bind_paths,
+            path_maps,
             chunk_size,
         } => {
             let target_addr = match parse_target(&to, port) {
@@ -419,12 +469,61 @@ async fn main() {
                     std::process::exit(1);
                 }
             };
-            let specs: Vec<MultipathWorkerSpec> = if bind_paths.is_empty() {
+            let specs: Vec<MultipathWorkerSpec> = if !path_maps.is_empty() {
+                let mut parsed = Vec::with_capacity(path_maps.len());
+                for (i, raw) in path_maps.iter().enumerate() {
+                    let Some((src_part, dst_part)) = raw.split_once('=') else {
+                        eprintln!(
+                            "Error: --path-map must be SRC_IP[%IFINDEX]=DST_IP[:PORT], got '{raw}'"
+                        );
+                        std::process::exit(1);
+                    };
+                    let mut sp = src_part.split('%');
+                    let ip_str = sp.next().unwrap_or(src_part);
+                    let bind_ip: std::net::IpAddr = match ip_str.parse() {
+                        Ok(ip) => ip,
+                        Err(e) => {
+                            eprintln!("Error: invalid source IP in --path-map '{raw}': {e}");
+                            std::process::exit(1);
+                        }
+                    };
+                    let interface_index = match sp.next() {
+                        Some(s) => match s.parse::<u32>() {
+                            Ok(v) => Some(v),
+                            Err(e) => {
+                                eprintln!(
+                                    "Error: invalid interface index in --path-map '{raw}': {e}"
+                                );
+                                std::process::exit(1);
+                            }
+                        },
+                        None => None,
+                    };
+                    let dst_addr = match parse_target(dst_part, port) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            eprintln!("Error: invalid destination in --path-map '{raw}': {e}");
+                            std::process::exit(1);
+                        }
+                    };
+                    parsed.push(MultipathWorkerSpec {
+                        path_id: format!("map-{i}-{ip_str}"),
+                        bind_ip: Some(bind_ip),
+                        interface_index,
+                        target_addr: Some(dst_addr),
+                        throttle_bps: None,
+                        latency_ms: 0,
+                        fail_after_chunks: None,
+                    });
+                }
+                parsed
+            } else if bind_paths.is_empty() {
                 (0..paths.max(1))
                     .map(|i| MultipathWorkerSpec {
                         path_id: format!("path-{i}"),
                         bind_ip: None,
                         interface_index: None,
+                        target_addr: None,
                         throttle_bps: None,
                         latency_ms: 0,
                         fail_after_chunks: None,
@@ -458,6 +557,7 @@ async fn main() {
                         path_id: format!("bound-{i}-{ip_str}"),
                         bind_ip: Some(bind_ip),
                         interface_index,
+                        target_addr: None,
                         throttle_bps: None,
                         latency_ms: 0,
                         fail_after_chunks: None,
@@ -496,6 +596,137 @@ async fn main() {
                             m.elapsed_ms
                         );
                     }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    1
+                }
+            }
+        }
+        Commands::Transfers { journal, action } => {
+            let j = match TransferJournal::open(&journal) {
+                Ok(db) => db,
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            match action {
+                TransferAction::List { state } => match j.list_transfers(state.as_deref()) {
+                    Ok(rows) => {
+                        for (tid, peer, dir, st, ts) in rows {
+                            println!("{tid}  {dir}  {st:<18} peer={peer}  updated={ts}");
+                        }
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+                TransferAction::Show { id } => match j.transfer_summary(&id) {
+                    Ok((entries, total_chunks, durable_chunks)) => {
+                        println!(
+                            "Transfer {id}: entries={entries} durable_chunks={durable_chunks}/{total_chunks}"
+                        );
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+                TransferAction::Pause { id } => {
+                    match j.transition_state(&id, TransferLifecycleState::Paused, now) {
+                        Ok(()) => {
+                            println!("PAUSED {id}");
+                            0
+                        }
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            1
+                        }
+                    }
+                }
+                TransferAction::Cancel {
+                    id,
+                    delete_metadata,
+                } => {
+                    let res = if delete_metadata {
+                        j.delete_transfer(&id)
+                    } else {
+                        j.transition_state(&id, TransferLifecycleState::Cancelled, now)
+                    };
+                    match res {
+                        Ok(()) => {
+                            println!("CANCELLED {id}");
+                            0
+                        }
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            1
+                        }
+                    }
+                }
+                TransferAction::History => match j.list_transfers(None) {
+                    Ok(rows) => {
+                        for (tid, peer, dir, st, ts) in rows {
+                            if matches!(
+                                st.as_str(),
+                                "Completed" | "PartiallyCompleted" | "Cancelled" | "Failed"
+                            ) {
+                                println!("{tid}  {dir}  {st:<18} peer={peer}  updated={ts}");
+                            }
+                        }
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
+            }
+        }
+        Commands::Scan {
+            dir,
+            journal,
+            transfer_id,
+        } => {
+            let j = match TransferJournal::open(&journal) {
+                Ok(db) => db,
+                Err(e) => {
+                    eprintln!("Error: {e}");
+                    std::process::exit(1);
+                }
+            };
+            let _ = j.upsert_transfer(
+                &transfer_id,
+                "local-scan",
+                "send",
+                "Scanning",
+                "pending",
+                None,
+                0,
+            );
+            match scan_tree_into_journal(&dir, &transfer_id, DEFAULT_CHUNK_SIZE, &j) {
+                Ok(r) => {
+                    println!(
+                        "SCAN {} files={} dirs={} empty_dirs={} zero_byte={} bytes={} symlinks_skipped={} errors={} elapsed={}ms",
+                        dir.display(),
+                        r.files,
+                        r.directories,
+                        r.empty_directories,
+                        r.zero_byte_files,
+                        r.total_bytes,
+                        r.skipped_symlinks,
+                        r.inaccessible_entries.len(),
+                        r.elapsed_ms
+                    );
                     0
                 }
                 Err(e) => {

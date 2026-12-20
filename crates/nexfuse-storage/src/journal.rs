@@ -12,7 +12,90 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashSet;
 use std::path::Path;
 
-const CURRENT_SCHEMA_VERSION: u32 = 1;
+const CURRENT_SCHEMA_VERSION: u32 = 2;
+
+/// Complete NexFuse transfer lifecycle state machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferLifecycleState {
+    Created,
+    Scanning,
+    ManifestReady,
+    AwaitingApproval,
+    Transferring,
+    Paused,
+    Interrupted,
+    Recovering,
+    Verifying,
+    Completed,
+    PartiallyCompleted,
+    Failed,
+    Cancelled,
+}
+
+impl TransferLifecycleState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "Created",
+            Self::Scanning => "Scanning",
+            Self::ManifestReady => "ManifestReady",
+            Self::AwaitingApproval => "AwaitingApproval",
+            Self::Transferring => "Transferring",
+            Self::Paused => "Paused",
+            Self::Interrupted => "Interrupted",
+            Self::Recovering => "Recovering",
+            Self::Verifying => "Verifying",
+            Self::Completed => "Completed",
+            Self::PartiallyCompleted => "PartiallyCompleted",
+            Self::Failed => "Failed",
+            Self::Cancelled => "Cancelled",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "Created" => Some(Self::Created),
+            "Scanning" => Some(Self::Scanning),
+            "ManifestReady" => Some(Self::ManifestReady),
+            "AwaitingApproval" => Some(Self::AwaitingApproval),
+            "Transferring" => Some(Self::Transferring),
+            "Paused" => Some(Self::Paused),
+            "Interrupted" => Some(Self::Interrupted),
+            "Recovering" => Some(Self::Recovering),
+            "Verifying" => Some(Self::Verifying),
+            "Completed" => Some(Self::Completed),
+            "PartiallyCompleted" => Some(Self::PartiallyCompleted),
+            "Failed" => Some(Self::Failed),
+            "Cancelled" => Some(Self::Cancelled),
+            _ => None,
+        }
+    }
+
+    /// Enforces legal lifecycle transitions.
+    pub fn can_transition_to(self, next: Self) -> bool {
+        use TransferLifecycleState::*;
+        if self == next {
+            return true;
+        }
+        matches!(
+            (self, next),
+            (Created, Scanning | AwaitingApproval | Cancelled | Failed)
+                | (Scanning, ManifestReady | Failed | Cancelled)
+                | (ManifestReady, AwaitingApproval | Failed | Cancelled)
+                | (AwaitingApproval, Transferring | Cancelled | Failed)
+                | (
+                    Transferring,
+                    Paused | Interrupted | Recovering | Verifying | Failed | Cancelled
+                )
+                | (Paused, Transferring | Recovering | Cancelled)
+                | (Interrupted, Recovering | Paused | Failed | Cancelled)
+                | (Recovering, Transferring | Paused | Failed | Cancelled)
+                | (Verifying, Completed | PartiallyCompleted | Failed)
+        )
+    }
+}
+
+/// Lightweight transfer row returned by `list_transfers`.
+pub type TransferListRow = (String, String, String, String, i64);
 
 /// Durable transfer journal backed by SQLite in WAL mode with `synchronous = FULL`.
 pub struct TransferJournal {
@@ -64,7 +147,8 @@ impl TransferJournal {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
-             PRAGMA foreign_keys = ON;",
+             PRAGMA foreign_keys = ON;
+             PRAGMA busy_timeout = 5000;",
         )
         .map_err(db_err)?;
         let journal = Self { conn };
@@ -145,6 +229,17 @@ impl TransferJournal {
                      );
                      CREATE INDEX IF NOT EXISTS idx_files_transfer ON transfer_files(transfer_id, entry_id);
                      PRAGMA user_version = 1;
+                     COMMIT;",
+                )
+                .map_err(db_err)?;
+        }
+        if version < 2 {
+            // Forward-only migration preserving all existing recoverable v1 rows.
+            self.conn
+                .execute_batch(
+                    "BEGIN;
+                     ALTER TABLE transfer_files ADD COLUMN staging_path TEXT;
+                     PRAGMA user_version = 2;
                      COMMIT;",
                 )
                 .map_err(db_err)?;
@@ -497,6 +592,131 @@ impl TransferJournal {
             out.push(r.map_err(db_err)?);
         }
         Ok(out)
+    }
+
+    /// Lists transfers optionally filtered by lifecycle state.
+    pub fn list_transfers(
+        &self,
+        state_filter: Option<&str>,
+    ) -> Result<Vec<TransferListRow>, NexFuseError> {
+        let mut out = Vec::new();
+        if let Some(st) = state_filter {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT transfer_id, peer_id, direction, state, updated_at_ms
+                     FROM transfers WHERE state = ?1 ORDER BY updated_at_ms DESC",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map(params![st], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })
+                .map_err(db_err)?;
+            for r in rows {
+                out.push(r.map_err(db_err)?);
+            }
+        } else {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT transfer_id, peer_id, direction, state, updated_at_ms
+                     FROM transfers ORDER BY updated_at_ms DESC",
+                )
+                .map_err(db_err)?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })
+                .map_err(db_err)?;
+            for r in rows {
+                out.push(r.map_err(db_err)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Validates and performs a legal lifecycle state transition.
+    pub fn transition_state(
+        &self,
+        transfer_id: &str,
+        next: TransferLifecycleState,
+        updated_at_ms: i64,
+    ) -> Result<(), NexFuseError> {
+        let current_s: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT state FROM transfers WHERE transfer_id = ?1",
+                params![transfer_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        let Some(curr_s) = current_s else {
+            return Err(NexFuseError::Rejected(format!(
+                "unknown transfer_id: {transfer_id}"
+            )));
+        };
+        let curr = TransferLifecycleState::parse(&curr_s)
+            .ok_or_else(|| NexFuseError::Protocol(format!("unknown stored state: {curr_s}")))?;
+        if !curr.can_transition_to(next) {
+            return Err(NexFuseError::Protocol(format!(
+                "illegal transfer state transition: {} -> {}",
+                curr.as_str(),
+                next.as_str()
+            )));
+        }
+        self.set_transfer_state(transfer_id, next.as_str(), updated_at_ms)
+    }
+
+    /// Sets per-file staging path for multi-file recovery isolation.
+    pub fn set_file_staging_path(
+        &self,
+        entry_id: i64,
+        staging_path: &str,
+    ) -> Result<(), NexFuseError> {
+        self.conn
+            .execute(
+                "UPDATE transfer_files SET staging_path = ?2 WHERE entry_id = ?1",
+                params![entry_id, staging_path],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Counts entries and durable chunks for a transfer (used by `transfers show`).
+    pub fn transfer_summary(&self, transfer_id: &str) -> Result<(u64, u64, u64), NexFuseError> {
+        let total_entries: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM transfer_files WHERE transfer_id = ?1",
+                params![transfer_id],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        let total_chunks: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(SUM(chunk_count), 0) FROM transfer_files WHERE transfer_id = ?1",
+                params![transfer_id],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        let durable_chunks: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM chunk_receipts r
+                 JOIN transfer_files f ON f.entry_id = r.entry_id
+                 WHERE f.transfer_id = ?1 AND r.durability_state = 'durable'",
+                params![transfer_id],
+                |r| r.get(0),
+            )
+            .map_err(db_err)?;
+        Ok((
+            total_entries as u64,
+            total_chunks as u64,
+            durable_chunks as u64,
+        ))
     }
 
     /// Deletes only journal metadata for a cancelled transfer (never touches user files).
