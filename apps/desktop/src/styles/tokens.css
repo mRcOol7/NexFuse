@@ -1,0 +1,91 @@
+:root {
+  /* Layout dimensions */
+  --nf-sidebar-width: 232px;
+  --nf-sidebar-collapsed-width: 64px;
+  --nf-header-height: 56px;
+
+  /* Spacing scale */
+  --nf-space-1: 0.25rem;
+  --nf-space-2: 0.5rem;
+  --nf-space-3: 0.75rem;
+  --nf-space-4: 1rem;
+  --nf-space-5: 1.25rem;
+  --nf-space-6: 1.5rem;
+  --nf-space-8: 2rem;
+
+  /* Border radius */
+  --nf-radius-sm: 6px;
+  --nf-radius-md: 8px;
+  --nf-radius-lg: 12px;
+
+  /* Motion durations */
+  --nf-duration-fast: 120ms;
+  --nf-duration-normal: 180ms;
+
+  /* Typography */
+  --nf-font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --nf-font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+}
+
+/* Light Theme (default) */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --nf-bg: #f6f8fa;
+  --nf-surface: #ffffff;
+  --nf-surface-muted: #eef2f6;
+  --nf-surface-hover: #e5ebf1;
+  --nf-border: #d8e0e8;
+  --nf-border-subtle: #e7edf2;
+
+  --nf-text: #0f172a;
+  --nf-text-secondary: #475569;
+  --nf-text-muted: #64748b;
+
+  --nf-accent: #0284c7;
+  --nf-accent-hover: #0369a1;
+  --nf-accent-soft: #e0f2fe;
+  --nf-accent-text: #075985;
+
+  --nf-success: #059669;
+  --nf-success-soft: #d1fae5;
+  --nf-warning: #d97706;
+  --nf-warning-soft: #fef3c7;
+  --nf-danger: #dc2626;
+  --nf-danger-soft: #fee2e2;
+
+  --nf-focus-ring: #0284c7;
+  --nf-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --nf-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+/* Dark Theme */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --nf-bg: #0b111a;
+  --nf-surface: #111a27;
+  --nf-surface-muted: #172233;
+  --nf-surface-hover: #1e2c42;
+  --nf-border: #253449;
+  --nf-border-subtle: #1b2738;
+
+  --nf-text: #e6edf5;
+  --nf-text-secondary: #a8b6c8;
+  --nf-text-muted: #7f91a8;
+
+  --nf-accent: #38bdf8;
+  --nf-accent-hover: #7dd3fc;
+  --nf-accent-soft: rgba(56, 189, 248, 0.14);
+  --nf-accent-text: #7dd3fc;
+
+  --nf-success: #34d399;
+  --nf-success-soft: rgba(52, 211, 153, 0.14);
+  --nf-warning: #fbbf24;
+  --nf-warning-soft: rgba(251, 191, 36, 0.14);
+  --nf-danger: #f87171;
+  --nf-danger-soft: rgba(248, 113, 113, 0.14);
+
+  --nf-focus-ring: #38bdf8;
+  --nf-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --nf-shadow-md: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
