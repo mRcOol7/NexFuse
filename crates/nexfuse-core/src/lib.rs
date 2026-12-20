@@ -85,6 +85,8 @@ pub enum ControlMessage {
         session_id: Option<String>,
         #[serde(default)]
         session_token: Option<String>,
+        #[serde(default)]
+        missing_chunks: Option<Vec<u64>>,
     },
     Reject {
         transfer_id: String,

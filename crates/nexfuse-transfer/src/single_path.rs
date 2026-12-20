@@ -265,6 +265,7 @@ where
             transfer_id: transfer_id.clone(),
             session_id: None,
             session_token: None,
+            missing_chunks: None,
         },
     )
     .await?;

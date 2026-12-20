@@ -170,6 +170,53 @@ impl StagingFile {
         })
     }
 
+    /// Opens an existing staging file for resume (or creates it if absent).
+    pub fn open_for_resume(
+        dest_dir: &Path,
+        file_name: &str,
+        transfer_id: &str,
+        expected_size: u64,
+        overwrite: bool,
+    ) -> Result<(Self, bool), NexFuseError> {
+        validate_relative_path(file_name)?;
+        let final_path = dest_dir.join(file_name);
+        if final_path.exists() && !overwrite {
+            return Err(NexFuseError::Rejected(format!(
+                "destination file already exists (overwrite not approved): {}",
+                final_path.display()
+            )));
+        }
+        let part_path = dest_dir.join(format!("{file_name}.{transfer_id}.nexfuse.part"));
+        let existed = part_path.exists();
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&part_path)?;
+        Ok((
+            Self {
+                file: Some(file),
+                part_path,
+                final_path,
+                expected_size,
+                published: false,
+                keep_on_drop: true,
+            },
+            existed,
+        ))
+    }
+
+    /// Flushes data durably to disk (`sync_data()`) without closing the staging file.
+    pub fn sync_data(&self) -> Result<(), NexFuseError> {
+        let file = self
+            .file
+            .as_ref()
+            .ok_or_else(|| NexFuseError::Protocol("staging file already closed".into()))?;
+        file.sync_data()?;
+        Ok(())
+    }
+
     /// Marks the staging file to remain on disk if dropped (used for future persistent resume).
     /// Do NOT call this after integrity mismatch or explicit rejection.
     pub fn preserve_for_resume(&mut self) {

@@ -74,6 +74,8 @@ async fn run_multipath_case(
                 overwrite: true,
                 safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
                 subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
+                journal_path: None,
+                resume: false,
             },
             |addr, fp| {
                 let _ = ready_tx.send((addr, fp));
@@ -93,6 +95,7 @@ async fn run_multipath_case(
         chunk_size,
         policy: SchedulingPolicy::TailAware,
         paths,
+        transfer_id: None,
     })
     .await
     .unwrap();
@@ -175,6 +178,8 @@ async fn multipath_rejects_unauthorized_path_join() {
                 overwrite: true,
                 safety_margin: DEFAULT_STORAGE_SAFETY_MARGIN,
                 subject_alt_names: vec!["localhost".into(), "127.0.0.1".into()],
+                journal_path: None,
+                resume: false,
             },
             |addr, fp| {
                 let _ = ready_tx.send((addr, fp));

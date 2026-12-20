@@ -90,6 +90,12 @@ enum Commands {
         auto_accept: bool,
         #[arg(long, default_value_t = DEFAULT_STORAGE_SAFETY_MARGIN)]
         safety_margin: u64,
+        /// Optional SQLite journal enabling live pause/cancel & crash recovery.
+        #[arg(long)]
+        journal: Option<PathBuf>,
+        /// Resume an interrupted transfer using the existing journal and `.nexfuse.part` file.
+        #[arg(long, default_value_t = false)]
+        resume: bool,
     },
     /// Send a single file over N concurrent `PATH_JOIN` TLS connections (per-path stats printed).
     MultipathSend {
@@ -109,6 +115,9 @@ enum Commands {
         /// Explicit per-path endpoint mapping `SRC_IP[%IFINDEX]=DST_IP[:PORT]` (repeatable).
         #[arg(long = "path-map")]
         path_maps: Vec<String>,
+        /// Optional stable transfer ID (must match receiver journal when resuming).
+        #[arg(long)]
+        transfer_id: Option<String>,
         #[arg(long, default_value_t = DEFAULT_CHUNK_SIZE)]
         chunk_size: usize,
     },
@@ -187,6 +196,18 @@ enum TransferAction {
         id: String,
         #[arg(long, default_value_t = false)]
         delete_metadata: bool,
+    },
+    /// Mark a paused/interrupted/failed transfer as Recovering for retry.
+    Retry {
+        #[arg(long)]
+        id: String,
+    },
+    /// Verify the BLAKE3 hash of a completed transfer file against the journal.
+    Verify {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        file: PathBuf,
     },
     /// Show completed/cancelled/failed transfer history.
     History,
@@ -443,6 +464,8 @@ async fn main() {
             overwrite,
             auto_accept,
             safety_margin,
+            journal,
+            resume,
         } => {
             let addr: SocketAddr = match format!("{bind}:{port}").parse() {
                 Ok(a) => a,
@@ -459,6 +482,8 @@ async fn main() {
                 overwrite,
                 safety_margin,
                 subject_alt_names: vec!["localhost".into(), "127.0.0.1".into(), bind],
+                journal_path: journal,
+                resume,
             };
             match receive_multipath(
                 opts,
@@ -473,9 +498,10 @@ async fn main() {
             {
                 Ok(r) => {
                     println!(
-                        "COMPLETE {} ({}) chunks={} dup_ignored={} in {:.3}s blake3={}",
+                        "COMPLETE {} ({}) reused={}B chunks={} dup_ignored={} in {:.3}s blake3={}",
                         r.output_path.display(),
                         format_bytes(r.bytes_received),
+                        r.reused_bytes,
                         r.unique_chunks,
                         r.duplicate_chunks_ignored,
                         r.elapsed_secs,
@@ -497,6 +523,7 @@ async fn main() {
             paths,
             bind_paths,
             path_maps,
+            transfer_id,
             chunk_size,
         } => {
             let target_addr = match parse_target(&to, port) {
@@ -612,12 +639,16 @@ async fn main() {
                 chunk_size,
                 policy: SchedulingPolicy::TailAware,
                 paths: specs,
+                transfer_id,
             };
             match send_multipath(opts).await {
                 Ok(r) => {
                     println!(
-                        "MULTIPATH SENT {} in {:.3}s blake3={}",
+                        "MULTIPATH SENT tid={} {} reused={}B sent={}B in {:.3}s blake3={}",
+                        r.transfer_id,
                         format_bytes(r.bytes_sent),
+                        r.reused_bytes,
+                        r.retransmitted_bytes,
                         r.elapsed_secs,
                         r.verified_blake3
                     );
@@ -710,6 +741,50 @@ async fn main() {
                         }
                     }
                 }
+                TransferAction::Retry { id } => {
+                    match j.set_transfer_state(
+                        &id,
+                        TransferLifecycleState::Recovering.as_str(),
+                        now,
+                    ) {
+                        Ok(()) => {
+                            println!("RETRYING {id}");
+                            0
+                        }
+                        Err(e) => {
+                            eprintln!("Error: {e}");
+                            1
+                        }
+                    }
+                }
+                TransferAction::Verify { id, file } => match j.get_transfer_meta(&id) {
+                    Ok(Some((_, expected_hash))) => {
+                        match nexfuse_storage::hash_file_streaming(&file) {
+                            Ok((sz, actual_hash)) if actual_hash == expected_hash => {
+                                println!("VERIFIED {id} ({} bytes) blake3={actual_hash}", sz);
+                                0
+                            }
+                            Ok((_, actual_hash)) => {
+                                eprintln!(
+                                    "MISMATCH {id}: expected={expected_hash} actual={actual_hash}"
+                                );
+                                1
+                            }
+                            Err(e) => {
+                                eprintln!("Error: {e}");
+                                1
+                            }
+                        }
+                    }
+                    Ok(None) => {
+                        eprintln!("Error: unknown transfer_id '{id}'");
+                        1
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {e}");
+                        1
+                    }
+                },
                 TransferAction::History => match j.list_transfers(None) {
                     Ok(rows) => {
                         for (tid, peer, dir, st, ts) in rows {

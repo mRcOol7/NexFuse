@@ -247,6 +247,28 @@ impl ChunkScheduler {
         self.paths.get(path_id)
     }
 
+    /// Pre-marks already-durable chunk indices as complete (used on resume after restart).
+    /// Returns total reused bytes.
+    pub fn mark_already_durable(&mut self, durable_indices: &[u64]) -> u64 {
+        let set: std::collections::HashSet<u64> = durable_indices.iter().copied().collect();
+        let mut reused = 0u64;
+        self.pending.retain(|idx| !set.contains(idx));
+        for &idx in &set {
+            if let Some(task) = self.chunks.get_mut(idx as usize) {
+                if task.state != ChunkState::Complete {
+                    task.state = ChunkState::Complete;
+                    self.unique_durable_bytes =
+                        self.unique_durable_bytes.saturating_add(task.length as u64);
+                    reused = reused.saturating_add(task.length as u64);
+                }
+            }
+        }
+        if self.unique_durable_bytes >= self.total_bytes {
+            self.status = SchedulerStatus::Completed;
+        }
+        reused
+    }
+
     pub fn paths(&self) -> impl Iterator<Item = &PathState> {
         self.paths.values()
     }

@@ -1,4 +1,7 @@
 //! Multipath TLS transfer engine using one control session + N authenticated `PATH_JOIN` data paths.
+//! Supports optional durable SQLite (`TransferJournal`) flush-before-commit receipts, real process
+//! kill-and-resume negotiation (`missing_chunks`), live pause/cancel polling, and ENOSPC safe pause.
+//!
 //! NOTE: Localhost multi-socket runs are **simulated** multipath tests — physical bandwidth
 //! aggregation requires two reachable devices and independent OS network interfaces.
 
@@ -10,6 +13,7 @@ use nexfuse_core::{
     NexFuseError, DEFAULT_CHUNK_SIZE, PROTOCOL_VERSION,
 };
 use nexfuse_network::{create_bound_tcp_socket, InterfaceMetrics};
+use nexfuse_storage::journal::{TransferJournal, TransferLifecycleState};
 use nexfuse_storage::{
     available_space_bytes, check_capacity, ensure_destination_dir, hash_file_streaming,
     validate_relative_path, StagingFile,
@@ -37,6 +41,10 @@ pub struct MultipathReceiveOptions {
     pub overwrite: bool,
     pub safety_margin: u64,
     pub subject_alt_names: Vec<String>,
+    /// Optional durable SQLite journal enabling live pause/cancel and crash recovery.
+    pub journal_path: Option<PathBuf>,
+    /// When `true` (and `journal_path` is set), reconciles existing `.nexfuse.part` + receipts.
+    pub resume: bool,
 }
 
 /// Summary returned when the multipath receiver finishes.
@@ -46,6 +54,7 @@ pub struct MultipathReceiveReport {
     pub session_id: String,
     pub output_path: PathBuf,
     pub bytes_received: u64,
+    pub reused_bytes: u64,
     pub verified_blake3: String,
     pub unique_chunks: u64,
     pub duplicate_chunks_ignored: u64,
@@ -61,7 +70,6 @@ pub struct MultipathWorkerSpec {
     /// Optional explicit OS interface index for `IP_UNICAST_IF` / `IPV6_UNICAST_IF`.
     pub interface_index: Option<u32>,
     /// Optional per-path destination endpoint (e.g. Wi-Fi `192.168.1.36:45870`, Eth `192.168.10.2:45870`).
-    /// Falls back to `MultipathSendOptions::target_addr` when `None`.
     pub target_addr: Option<SocketAddr>,
     /// Optional application-level test throttle (bytes/sec). `None` = unthrottled.
     pub throttle_bps: Option<f64>,
@@ -81,6 +89,8 @@ pub struct MultipathSendOptions {
     pub chunk_size: usize,
     pub policy: SchedulingPolicy,
     pub paths: Vec<MultipathWorkerSpec>,
+    /// Optional stable transfer ID (used to resume an interrupted transfer).
+    pub transfer_id: Option<String>,
 }
 
 /// Summary returned when the multipath sender finishes.
@@ -89,6 +99,8 @@ pub struct MultipathSendReport {
     pub transfer_id: String,
     pub session_id: String,
     pub bytes_sent: u64,
+    pub reused_bytes: u64,
+    pub retransmitted_bytes: u64,
     pub expected_blake3: String,
     pub verified_blake3: String,
     pub elapsed_secs: f64,
@@ -104,7 +116,8 @@ fn now_ms() -> u64 {
 
 /// Starts a multipath TLS receiver that accepts one control channel, approves the offer,
 /// authenticates any number of `PATH_JOIN` data streams with replay protection, writes unique
-/// chunks by checked offset, verifies final BLAKE3, and atomically publishes.
+/// chunks by checked offset, optionally commits durable `TransferJournal` receipts after
+/// `sync_data()`, supports live pause/cancel polling, verifies final BLAKE3, and publishes.
 pub async fn receive_multipath<R, A>(
     opts: MultipathReceiveOptions,
     on_ready: R,
@@ -190,7 +203,10 @@ where
     }
     validate_relative_path(&file_name)?;
     let available = available_space_bytes(&dest_dir)?;
-    check_capacity(size_bytes, opts.safety_margin, available)?;
+    let resume_mode = opts.resume && opts.journal_path.is_some();
+    if !resume_mode {
+        check_capacity(size_bytes, opts.safety_margin, available)?;
+    }
 
     let offer = TransferOffer {
         transfer_id: transfer_id.clone(),
@@ -214,39 +230,133 @@ where
 
     let session_id = Uuid::new_v4().to_string();
     let session_token = new_session_token();
-    let staging = Arc::new(Mutex::new(StagingFile::create(
-        &dest_dir,
-        &file_name,
-        &transfer_id,
-        size_bytes,
-        opts.overwrite,
-    )?));
-    let completed = Arc::new(Mutex::new(HashSet::<u64>::new()));
+
+    // Open staging file (resuming existing .nexfuse.part when journal + resume enabled).
+    let (staging_raw, _existed) = if opts.journal_path.is_some() {
+        StagingFile::open_for_resume(
+            &dest_dir,
+            &file_name,
+            &transfer_id,
+            size_bytes,
+            opts.overwrite,
+        )?
+    } else {
+        (
+            StagingFile::create(
+                &dest_dir,
+                &file_name,
+                &transfer_id,
+                size_bytes,
+                opts.overwrite,
+            )?,
+            false,
+        )
+    };
+    let part_path = staging_raw.part_path().to_path_buf();
+
+    // Open optional durable SQLite journal & reconcile previously durable chunks.
+    let mut initial_completed = HashSet::<u64>::new();
+    let mut missing_chunks_opt: Option<Vec<u64>> = None;
+    let mut entry_id_opt: Option<i64> = None;
+    let journal_opt: Option<Arc<Mutex<TransferJournal>>> =
+        if let Some(ref jpath) = opts.journal_path {
+            let j = TransferJournal::open(jpath)?;
+            if !opts.resume {
+                j.upsert_transfer(
+                    &transfer_id,
+                    "multipath-sender",
+                    "recv",
+                    TransferLifecycleState::Transferring.as_str(),
+                    &expected_blake3,
+                    Some(&dest_dir.to_string_lossy()),
+                    now_ms() as i64,
+                )?;
+            } else {
+                j.validate_manifest_hash(&transfer_id, &expected_blake3)?;
+            }
+            let eid = j.upsert_file(
+                &transfer_id,
+                &file_name,
+                "file",
+                size_bytes,
+                chunk_size,
+                total_chunks,
+                Some(&expected_blake3),
+                None,
+            )?;
+            entry_id_opt = Some(eid);
+            if opts.resume {
+                let rec = j.reconcile_entry(eid, total_chunks, Some(&part_path))?;
+                initial_completed = rec.durable_chunks;
+                missing_chunks_opt = Some(rec.missing_chunks);
+                j.set_transfer_state(
+                    &transfer_id,
+                    TransferLifecycleState::Transferring.as_str(),
+                    now_ms() as i64,
+                )?;
+            }
+            j.set_file_staging_path(eid, &part_path.to_string_lossy())?;
+            j.upsert_recovery_metadata(
+                &transfer_id,
+                Some(&part_path.to_string_lossy()),
+                Some(&dest_dir.to_string_lossy()),
+                now_ms() as i64,
+                false,
+            )?;
+            Some(Arc::new(Mutex::new(j)))
+        } else {
+            None
+        };
+
+    let reused_bytes: u64 = initial_completed
+        .iter()
+        .map(|&idx| {
+            let off = idx * chunk_size as u64;
+            size_bytes.saturating_sub(off).min(chunk_size as u64)
+        })
+        .sum();
+
+    let staging = Arc::new(Mutex::new(staging_raw));
+    let completed = Arc::new(Mutex::new(initial_completed));
     let duplicates = Arc::new(Mutex::new(0u64));
     let replay_guard = Arc::new(Mutex::new(ReplayGuard::new(4096)));
 
+    let already_complete = completed.lock().await.len() as u64 == total_chunks;
     write_json_frame(
         &mut ctrl,
         &ControlMessage::Accept {
             transfer_id: transfer_id.clone(),
             session_id: Some(session_id.clone()),
             session_token: Some(session_token.clone()),
+            missing_chunks: missing_chunks_opt,
         },
     )
     .await?;
 
     let start = Instant::now();
-
-    // Accept concurrent PATH_JOIN data streams until all chunks are uniquely received.
-    let (done_tx, mut done_rx) = tokio::sync::watch::channel(total_chunks == 0);
+    let (done_tx, mut done_rx) = tokio::sync::watch::channel(already_complete);
+    let mut aborted_reason: Option<String> = None;
     let mut worker_handles = Vec::new();
 
     while !*done_rx.borrow() {
+        // Live pause / cancel control check against TransferJournal.
+        if let Some(ref j_arc) = journal_opt {
+            if let Ok(Some(st)) = j_arc.lock().await.get_transfer_state(&transfer_id) {
+                if st == "Paused" || st == "Cancelled" {
+                    aborted_reason = Some(st);
+                    break;
+                }
+            }
+        }
+
         tokio::select! {
             _ = done_rx.changed() => {
                 if *done_rx.borrow() {
                     break;
                 }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                // Periodic loop wakeup for live pause/cancel polling.
             }
             accepted = listener.accept() => {
                 let (tcp, _) = accepted?;
@@ -258,7 +368,9 @@ where
                 let stg = Arc::clone(&staging);
                 let comp = Arc::clone(&completed);
                 let dups = Arc::clone(&duplicates);
+                let j_c = journal_opt.clone();
                 let dtx = done_tx.clone();
+                let dest_c = dest_dir.clone();
 
                 worker_handles.push(tokio::spawn(async move {
                     let Ok(mut stream) = acceptor_c.accept(tcp).await else {
@@ -317,6 +429,22 @@ where
 
                     let mut buf = vec![0u8; chunk_size];
                     loop {
+                        // Live pause/cancel check before accepting next chunk.
+                        if let Some(ref j_arc) = j_c {
+                            if let Ok(Some(st)) = j_arc.lock().await.get_transfer_state(&tid) {
+                                if st == "Paused" || st == "Cancelled" {
+                                    let _ = write_json_frame(
+                                        &mut stream,
+                                        &ControlMessage::Cancel {
+                                            transfer_id: tid.clone(),
+                                            reason: format!("live transfer state: {st}"),
+                                        },
+                                    ).await;
+                                    break;
+                                }
+                            }
+                        }
+
                         let header = match read_json_frame::<_, ChunkHeader>(&mut stream).await {
                             Ok(h) => h,
                             Err(_) => break,
@@ -343,19 +471,57 @@ where
                             continue;
                         }
 
-                        let (already_done, is_final) = {
+                        let (already_done, is_final, write_err) = {
                             let mut set = comp.lock().await;
                             if set.contains(&header.chunk_index) {
                                 *dups.lock().await += 1;
-                                (true, set.len() as u64 == total_chunks)
+                                (true, set.len() as u64 == total_chunks, None)
                             } else {
-                                if stg.lock().await.write_chunk_at(header.offset, payload).is_err() {
-                                    break;
+                                let mut sg = stg.lock().await;
+                                if let Err(e) = sg.write_chunk_at(header.offset, payload) {
+                                    (false, false, Some(e))
+                                } else {
+                                    // Flush BEFORE durable SQLite commit.
+                                    if j_c.is_some() {
+                                        if let Err(e) = sg.sync_data() {
+                                            (false, false, Some(e))
+                                        } else {
+                                            set.insert(header.chunk_index);
+                                            (false, set.len() as u64 == total_chunks, None)
+                                        }
+                                    } else {
+                                        set.insert(header.chunk_index);
+                                        (false, set.len() as u64 == total_chunks, None)
+                                    }
                                 }
-                                set.insert(header.chunk_index);
-                                (false, set.len() as u64 == total_chunks)
                             }
                         };
+
+                        if let Some(err) = write_err {
+                            if let Some(ref j_arc) = j_c {
+                                let j = j_arc.lock().await;
+                                let _ = j.record_error(&tid, "STORAGE_WRITE_FAILED", &err.to_string(), now_ms() as i64);
+                                let _ = j.set_transfer_state(&tid, "Paused", now_ms() as i64);
+                            }
+                            let _ = write_json_frame(
+                                &mut stream,
+                                &ControlMessage::Error {
+                                    code: "DISK_FULL_OR_WRITE_ERROR".into(),
+                                    message: format!("free={}B err={err}", available_space_bytes(&dest_c).unwrap_or(0)),
+                                },
+                            ).await;
+                            break;
+                        }
+
+                        // Commit durable receipt BEFORE sending ACK when journal is enabled.
+                        if !already_done {
+                            if let (Some(j_arc), Some(eid)) = (&j_c, entry_id_opt) {
+                                let _ = j_arc.lock().await.commit_durable_chunk_batch(
+                                    eid,
+                                    &[(header.chunk_index, actual_hash.as_str(), header.lease_generation)],
+                                );
+                            }
+                        }
 
                         if write_json_frame(
                             &mut stream,
@@ -384,12 +550,30 @@ where
         let _ = h.await;
     }
 
+    if let Some(reason) = aborted_reason {
+        return Err(NexFuseError::Rejected(format!("transfer {reason}")));
+    }
+
     let stg = Arc::try_unwrap(staging)
         .map_err(|_| NexFuseError::Protocol("staging handle still borrowed".into()))?
         .into_inner();
     let (verified_size, output_path) = stg.verify_and_publish(&expected_blake3)?;
     let unique_chunks = completed.lock().await.len() as u64;
     let duplicate_chunks_ignored = *duplicates.lock().await;
+
+    if let Some(ref j_arc) = journal_opt {
+        let j = j_arc.lock().await;
+        let _ = j.set_transfer_state(
+            &transfer_id,
+            TransferLifecycleState::Verifying.as_str(),
+            now_ms() as i64,
+        );
+        let _ = j.set_transfer_state(
+            &transfer_id,
+            TransferLifecycleState::Completed.as_str(),
+            now_ms() as i64,
+        );
+    }
 
     write_json_frame(
         &mut ctrl,
@@ -406,6 +590,7 @@ where
         session_id,
         output_path,
         bytes_received: verified_size,
+        reused_bytes,
         verified_blake3: expected_blake3,
         unique_chunks,
         duplicate_chunks_ignored,
@@ -438,7 +623,9 @@ pub async fn send_multipath(
 
     let (size_bytes, expected_blake3) = hash_file_streaming(&opts.file_path)?;
     let total_chunks = chunk_count(size_bytes, opts.chunk_size)?;
-    let transfer_id = Uuid::new_v4().to_string();
+    let transfer_id = opts
+        .transfer_id
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
 
     let tls_config = build_pinned_client_config(&opts.expected_fingerprint)?;
     let connector = TlsConnector::from(tls_config);
@@ -474,19 +661,21 @@ pub async fn send_multipath(
     )
     .await?;
 
-    let (session_id, session_token) = match read_json_frame::<_, ControlMessage>(&mut ctrl).await? {
-        ControlMessage::Accept {
-            session_id: Some(sid),
-            session_token: Some(tok),
-            ..
-        } => (sid, tok),
-        ControlMessage::Reject { reason, .. } => return Err(NexFuseError::Rejected(reason)),
-        other => {
-            return Err(NexFuseError::Protocol(format!(
-                "expected multipath ACCEPT, got {other:?}"
-            )));
-        }
-    };
+    let (session_id, session_token, missing_chunks) =
+        match read_json_frame::<_, ControlMessage>(&mut ctrl).await? {
+            ControlMessage::Accept {
+                session_id: Some(sid),
+                session_token: Some(tok),
+                missing_chunks,
+                ..
+            } => (sid, tok, missing_chunks),
+            ControlMessage::Reject { reason, .. } => return Err(NexFuseError::Rejected(reason)),
+            other => {
+                return Err(NexFuseError::Protocol(format!(
+                    "expected multipath ACCEPT, got {other:?}"
+                )));
+            }
+        };
 
     let start = Instant::now();
     let sched = Arc::new(Mutex::new(ChunkScheduler::new(
@@ -494,7 +683,7 @@ pub async fn send_multipath(
         opts.chunk_size,
         opts.policy,
     )));
-    {
+    let reused_bytes = {
         let mut s = sched.lock().await;
         for p in &opts.paths {
             let init_bps = p.throttle_bps.unwrap_or(100.0 * 1024.0 * 1024.0);
@@ -502,7 +691,16 @@ pub async fn send_multipath(
             ps.max_in_flight = 1;
             s.register_path(ps);
         }
-    }
+        if let Some(missing) = missing_chunks {
+            let missing_set: HashSet<u64> = missing.into_iter().collect();
+            let already_durable: Vec<u64> = (0..total_chunks)
+                .filter(|i| !missing_set.contains(i))
+                .collect();
+            s.mark_already_durable(&already_durable)
+        } else {
+            0
+        }
+    };
 
     let mut handles = Vec::new();
     for spec in opts.paths {
@@ -523,7 +721,6 @@ pub async fn send_multipath(
                 interface_index: spec.interface_index,
                 ..Default::default()
             };
-            // Strict explicit binding: NEVER silently fall back to default route if binding fails.
             let tcp_res = match spec.bind_ip {
                 Some(local_ip) => match create_bound_tcp_socket(local_ip, spec.interface_index) {
                     Ok(std_sock) => {
@@ -541,6 +738,7 @@ pub async fn send_multipath(
             };
             metrics.local_addr = tcp.local_addr().ok().map(|a| a.to_string());
             metrics.remote_addr = tcp.peer_addr().ok().map(|a| a.to_string());
+
             let server_name_for_path = if let Some(per_path_dst) = spec.target_addr {
                 ServerName::try_from(per_path_dst.ip().to_string())
                     .unwrap_or_else(|_| sname_c.clone())
@@ -612,11 +810,10 @@ pub async fn send_multipath(
                     break;
                 }
 
-                // Simulated test latency & bandwidth throttling (does NOT apply when None/0).
                 if let Some(bps) = spec.throttle_bps {
                     if bps > 0.0 {
-                        let secs = lease.length as f64 / bps;
-                        tokio::time::sleep(Duration::from_secs_f64(secs)).await;
+                        tokio::time::sleep(Duration::from_secs_f64(lease.length as f64 / bps))
+                            .await;
                     }
                 }
                 if spec.latency_ms > 0 {
@@ -684,8 +881,10 @@ pub async fn send_multipath(
     }
 
     let mut per_path = Vec::new();
+    let mut retransmitted_bytes = 0u64;
     for h in handles {
         if let Ok(m) = h.await {
+            retransmitted_bytes += m.bytes_transferred;
             per_path.push(m);
         }
     }
@@ -707,6 +906,8 @@ pub async fn send_multipath(
                 transfer_id,
                 session_id,
                 bytes_sent: size_bytes,
+                reused_bytes,
+                retransmitted_bytes,
                 expected_blake3,
                 verified_blake3,
                 elapsed_secs: start.elapsed().as_secs_f64(),

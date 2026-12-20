@@ -594,6 +594,33 @@ impl TransferJournal {
         Ok(out)
     }
 
+    /// Returns the current lifecycle state string for `transfer_id`, if present.
+    pub fn get_transfer_state(&self, transfer_id: &str) -> Result<Option<String>, NexFuseError> {
+        self.conn
+            .query_row(
+                "SELECT state FROM transfers WHERE transfer_id = ?1",
+                params![transfer_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(db_err)
+    }
+
+    /// Returns `(destination_root, manifest_hash)` for a transfer if recorded.
+    pub fn get_transfer_meta(
+        &self,
+        transfer_id: &str,
+    ) -> Result<Option<(Option<String>, String)>, NexFuseError> {
+        self.conn
+            .query_row(
+                "SELECT destination_root, manifest_hash FROM transfers WHERE transfer_id = ?1",
+                params![transfer_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db_err)
+    }
+
     /// Lists transfers optionally filtered by lifecycle state.
     pub fn list_transfers(
         &self,
