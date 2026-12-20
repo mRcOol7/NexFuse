@@ -1,0 +1,76 @@
+{
+  "mode": "browser-rendered (Edge headless CDP)",
+  "generatedAt": "2026-12-20T11:56:27.529Z",
+  "viewports": [
+    {
+      "width": 960,
+      "height": 600,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": true,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    },
+    {
+      "width": 1024,
+      "height": 768,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": true,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": true,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    },
+    {
+      "width": 1280,
+      "height": 800,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": false,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": false,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    },
+    {
+      "width": 1536,
+      "height": 864,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": false,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "docOverflowX": false,
+      "headerOverflowX": false,
+      "mainOverflowX": false,
+      "mainScrollY": false,
+      "clippedBadges": 0,
+      "unlabeledButtons": 0
+    }
+  ]
+}
