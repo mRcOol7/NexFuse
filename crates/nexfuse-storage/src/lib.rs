@@ -20,7 +20,9 @@ pub fn validate_relative_path(raw: &str) -> Result<(), NexFuseError> {
     }
     let path = Path::new(raw);
     if path.is_absolute() {
-        return Err(NexFuseError::InvalidPath("absolute path not allowed".into()));
+        return Err(NexFuseError::InvalidPath(
+            "absolute path not allowed".into(),
+        ));
     }
     for component in path.components() {
         match component {
@@ -49,7 +51,11 @@ pub fn validate_relative_path(raw: &str) -> Result<(), NexFuseError> {
 }
 
 /// Validates available bytes against required bytes + safety margin using checked arithmetic.
-pub fn check_capacity(required: u64, safety_margin: u64, available: u64) -> Result<(), NexFuseError> {
+pub fn check_capacity(
+    required: u64,
+    safety_margin: u64,
+    available: u64,
+) -> Result<(), NexFuseError> {
     let total_needed = required
         .checked_add(safety_margin)
         .ok_or_else(|| NexFuseError::Protocol("capacity calculation overflow".into()))?;
